@@ -55,6 +55,10 @@ fun StatisticsScreen(settings: AppSettings, onBack: () -> Unit) {
     val fmt = remember(settings) {
         { v: Double -> MathEngine.formatDouble(v, 4, settings.decimalSeparator, settings.grouping) }
     }
+    val values = remember(dataText) { StatisticsMath.parseNumbers(dataText) }
+    val summary = remember(values) { StatisticsMath.summarize(values) }
+    val points = remember(pairsText) { StatisticsMath.parsePairs(pairsText) }
+    val reg = remember(points, degree) { StatisticsMath.polynomialRegression(points, degree) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -81,9 +85,6 @@ fun StatisticsScreen(settings: AppSettings, onBack: () -> Unit) {
             }
 
             if (mode == StatsMode.SUMMARY) {
-                val values = remember(dataText) { StatisticsMath.parseNumbers(dataText) }
-                val summary = remember(values) { StatisticsMath.summarize(values) }
-
                 item {
                     ToolCard {
                         OutlinedTextField(
@@ -134,9 +135,6 @@ fun StatisticsScreen(settings: AppSettings, onBack: () -> Unit) {
                     }
                 }
             } else {
-                val points = remember(pairsText) { StatisticsMath.parsePairs(pairsText) }
-                val reg = remember(points, degree) { StatisticsMath.polynomialRegression(points, degree) }
-
                 item {
                     ToolCard {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

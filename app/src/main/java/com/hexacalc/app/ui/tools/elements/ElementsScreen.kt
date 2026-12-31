@@ -44,8 +44,10 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,10 +79,13 @@ private enum class ElementsView { TABLE, LIST }
 @Composable
 fun ElementsScreen(onBack: () -> Unit) {
     val isRu = Locale.getDefault().language == "ru"
-    var viewMode by remember { mutableStateOf(ElementsView.TABLE) }
-    var query by remember { mutableStateOf("") }
-    var selectedFamily by remember { mutableStateOf<ElementFamily?>(null) }
-    var selected by remember { mutableStateOf(PERIODIC_ELEMENTS[0]) } // Hydrogen
+    var viewModeName by rememberSaveable { mutableStateOf(ElementsView.TABLE.name) }
+    val viewMode = ElementsView.valueOf(viewModeName)
+    var query by rememberSaveable { mutableStateOf("") }
+    var selectedFamilyName by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedFamily = selectedFamilyName?.let { runCatching { ElementFamily.valueOf(it) }.getOrNull() }
+    var selectedNumber by rememberSaveable { mutableIntStateOf(1) } // Hydrogen
+    val selected = PERIODIC_ELEMENTS.firstOrNull { it.number == selectedNumber } ?: PERIODIC_ELEMENTS[0]
 
     val q = query.trim().lowercase()
     fun matches(el: ElementInfo): Boolean {
@@ -112,11 +117,11 @@ fun ElementsScreen(onBack: () -> Unit) {
                 item {
                     ElementsControls(
                         viewMode = viewMode,
-                        onViewChange = { viewMode = it },
+                        onViewChange = { viewModeName = it.name },
                         query = query,
                         onQueryChange = { query = it },
                         selectedFamily = selectedFamily,
-                        onFamilyChange = { selectedFamily = it },
+                        onFamilyChange = { selectedFamilyName = it?.name },
                     )
                 }
                 item {
@@ -124,7 +129,7 @@ fun ElementsScreen(onBack: () -> Unit) {
                         selected = selected,
                         isRu = isRu,
                         matches = ::matches,
-                        onSelect = { selected = it },
+                        onSelect = { selectedNumber = it.number },
                     )
                 }
             }
@@ -140,11 +145,11 @@ fun ElementsScreen(onBack: () -> Unit) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     ElementsControls(
                         viewMode = viewMode,
-                        onViewChange = { viewMode = it },
+                        onViewChange = { viewModeName = it.name },
                         query = query,
                         onQueryChange = { query = it },
                         selectedFamily = selectedFamily,
-                        onFamilyChange = { selectedFamily = it },
+                        onFamilyChange = { selectedFamilyName = it?.name },
                     )
                 }
                 items(filteredList, key = { it.number }) { el ->
@@ -155,7 +160,7 @@ fun ElementsScreen(onBack: () -> Unit) {
                             .clip(RoundedCornerShape(14.dp))
                             .background(tint.copy(alpha = if (isSel) 0.34f else 0.16f))
                             .border(if (isSel) 2.dp else 0.5.dp, if (isSel) tint else tint.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                            .clickable { selected = el }
+                            .clickable { selectedNumber = el.number }
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

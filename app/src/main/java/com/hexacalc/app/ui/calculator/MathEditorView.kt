@@ -3,6 +3,7 @@ package com.hexacalc.app.ui.calculator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -46,8 +49,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Single-surface interactive 2D textbook math editor with blinking cursor,
- * direct tap-to-place cursor in every slot (including fraction numerator/denominator,
- * log base/argument, radical body, exponent, and function arguments).
+ * left/right-half tap precision before or after any character, and dedicated
+ * fraction exit tap gutters for effortless editing of ((a/b) + c) expressions.
  */
 @Composable
 fun MathEditorView(
@@ -62,6 +65,7 @@ fun MathEditorView(
 ) {
     // Independent coroutine blink so cursor stays alive even when system animations are disabled
     var cursorVisible by remember { mutableStateOf(true) }
+    val curRootSize by rememberUpdatedState(doc.root.size)
     LaunchedEffect(doc.cursor, doc.root) {
         cursorVisible = true
         while (true) {
@@ -70,16 +74,24 @@ fun MathEditorView(
         }
     }
 
-    Box(
-        modifier = modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-        ) { onMoveCursor(MathCursor(emptyList(), doc.root.size)) },
-        contentAlignment = Alignment.CenterEnd,
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Left blank gutter: one tap places cursor at the very start of the expression (index 0)
+        Box(
+            modifier = Modifier
+                .width(24.dp)
+                .height((fontSize.value * 1.6f).coerceAtLeast(44f).dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onMoveCursor(MathCursor(emptyList(), 0)) },
+        )
+
         if (doc.isEmpty) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CursorCaret(visible = cursorVisible, color = cursorColor, heightDp = (fontSize.value * 1.1f))
+                CursorCaret(visible = cursorVisible, color = cursorColor, heightDp = fontSize.value * 1.15f)
                 Text(
                     text = "0",
                     fontSize = fontSize,
@@ -103,7 +115,25 @@ fun MathEditorView(
                 onMoveCursor = onMoveCursor,
             )
         }
+
+        // Right blank gutter: one tap exits ANY fraction/radical/log to the end of the root expression
+        Box(
+            modifier = Modifier
+                .width(28.dp)
+                .height((fontSize.value * 1.6f).coerceAtLeast(44f).dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onMoveCursor(MathCursor(emptyList(), curRootSize)) },
+        )
     }
+}
+
+private fun adjacentToTallNode(items: List<DocItem>, caretIndex: Int): Boolean {
+    val prev = items.getOrNull(caretIndex - 1)
+    val next = items.getOrNull(caretIndex)
+    return prev is DocItem.Fraction || next is DocItem.Fraction ||
+        prev is DocItem.Radical || next is DocItem.Radical
 }
 
 @Composable
@@ -153,15 +183,17 @@ private fun RenderSlot(
             .then(
                 if (isFocusedSlot && path.isNotEmpty()) {
                     Modifier
-                        .border(1.dp, cursorColor.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                        .background(cursorColor.copy(alpha = 0.07f), RoundedCornerShape(4.dp))
+                        .border(1.dp, cursorColor.copy(alpha = 0.50f), RoundedCornerShape(4.dp))
+                        .background(cursorColor.copy(alpha = 0.08f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 2.dp, vertical = 1.dp)
                 } else Modifier
             )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onMoveCursor(MathCursor(path, items.size)) }
+            .pointerInput(path, items.size) {
+                detectTapGestures { offset ->
+                    val target = if (offset.x < size.width * 0.25f) 0 else items.size
+                    onMoveCursor(MathCursor(path, target))
+                }
+            }
     }
 
     Row(
@@ -184,7 +216,12 @@ private fun RenderSlot(
         }
 
         if (isFocusedSlot && cursor.index == 0) {
-            CursorCaret(visible = cursorVisible, color = cursorColor, heightDp = fontSize.value * 1.08f)
+            val tall = adjacentToTallNode(items, 0)
+            CursorCaret(
+                visible = cursorVisible,
+                color = cursorColor,
+                heightDp = fontSize.value * (if (tall) 1.48f else 1.12f),
+            )
         }
 
         items.forEachIndexed { idx, item ->
@@ -203,7 +240,12 @@ private fun RenderSlot(
                 onMoveCursor = onMoveCursor,
             )
             if (isFocusedSlot && cursor.index == idx + 1) {
-                CursorCaret(visible = cursorVisible, color = cursorColor, heightDp = fontSize.value * 1.08f)
+                val tall = adjacentToTallNode(items, idx + 1)
+                CursorCaret(
+                    visible = cursorVisible,
+                    color = cursorColor,
+                    heightDp = fontSize.value * (if (tall) 1.48f else 1.12f),
+                )
             }
         }
     }
@@ -234,54 +276,79 @@ private fun RenderItem(
                 lineHeight = fontSize * 1.08f,
                 fontWeight = if (isOp) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (isOp) accentColor else textColor,
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { onMoveCursor(MathCursor(itemPath, itemIndex + 1)) },
+                modifier = Modifier.pointerInput(itemPath, itemIndex) {
+                    detectTapGestures { offset ->
+                        // Left half places cursor BEFORE the digit/symbol, right half places it AFTER
+                        val targetIdx = if (offset.x < size.width / 2f) itemIndex else itemIndex + 1
+                        onMoveCursor(MathCursor(itemPath, targetIdx))
+                    }
+                },
             )
         }
         is DocItem.Fraction -> {
             val childSize = (fontSize.value * (if (depth == 0) 0.78f else 0.85f)).coerceAtLeast(11f).sp
-            Column(
-                modifier = Modifier
-                    .width(IntrinsicSize.Max)
-                    .padding(horizontal = 3.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            // Side exit tap gutters allow stepping cleanly before or after the entire fraction in one tap
+            Row(
+                modifier = Modifier.height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                RenderSlot(
-                    items = item.num,
-                    path = itemPath + SlotRef(itemIndex, SlotKind.NUM),
-                    cursor = cursor,
-                    cursorVisible = cursorVisible,
-                    textColor = textColor,
-                    accentColor = accentColor,
-                    cursorColor = cursorColor,
-                    emptySlotColor = emptySlotColor,
-                    fontSize = childSize,
-                    depth = depth + 1,
-                    isPlaceholderAllowed = true,
-                    onMoveCursor = onMoveCursor,
-                )
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(if (depth == 0) 2.dp else 1.3.dp)
-                        .background(accentColor.copy(alpha = 0.9f)),
+                        .width(7.dp)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onMoveCursor(MathCursor(itemPath, itemIndex)) },
                 )
-                RenderSlot(
-                    items = item.den,
-                    path = itemPath + SlotRef(itemIndex, SlotKind.DEN),
-                    cursor = cursor,
-                    cursorVisible = cursorVisible,
-                    textColor = textColor,
-                    accentColor = accentColor,
-                    cursorColor = cursorColor,
-                    emptySlotColor = emptySlotColor,
-                    fontSize = childSize,
-                    depth = depth + 1,
-                    isPlaceholderAllowed = true,
-                    onMoveCursor = onMoveCursor,
+                Column(
+                    modifier = Modifier.width(IntrinsicSize.Max),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    RenderSlot(
+                        items = item.num,
+                        path = itemPath + SlotRef(itemIndex, SlotKind.NUM),
+                        cursor = cursor,
+                        cursorVisible = cursorVisible,
+                        textColor = textColor,
+                        accentColor = accentColor,
+                        cursorColor = cursorColor,
+                        emptySlotColor = emptySlotColor,
+                        fontSize = childSize,
+                        depth = depth + 1,
+                        isPlaceholderAllowed = true,
+                        onMoveCursor = onMoveCursor,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (depth == 0) 2.dp else 1.3.dp)
+                            .background(accentColor.copy(alpha = 0.92f)),
+                    )
+                    RenderSlot(
+                        items = item.den,
+                        path = itemPath + SlotRef(itemIndex, SlotKind.DEN),
+                        cursor = cursor,
+                        cursorVisible = cursorVisible,
+                        textColor = textColor,
+                        accentColor = accentColor,
+                        cursorColor = cursorColor,
+                        emptySlotColor = emptySlotColor,
+                        fontSize = childSize,
+                        depth = depth + 1,
+                        isPlaceholderAllowed = true,
+                        onMoveCursor = onMoveCursor,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(9.dp)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onMoveCursor(MathCursor(itemPath, itemIndex + 1)) },
                 )
             }
         }
@@ -289,6 +356,8 @@ private fun RenderItem(
             StretchingRadical(
                 indexText = null,
                 items = item.inner,
+                itemPath = itemPath,
+                itemIndex = itemIndex,
                 path = itemPath + SlotRef(itemIndex, SlotKind.INNER),
                 cursor = cursor,
                 cursorVisible = cursorVisible,
@@ -303,20 +372,31 @@ private fun RenderItem(
         }
         is DocItem.Power -> {
             val expSize = (fontSize.value * 0.64f).coerceAtLeast(10f).sp
-            Box(modifier = Modifier.offset(y = (-6).dp).padding(start = 1.dp, end = 1.dp)) {
-                RenderSlot(
-                    items = item.exp,
-                    path = itemPath + SlotRef(itemIndex, SlotKind.EXP),
-                    cursor = cursor,
-                    cursorVisible = cursorVisible,
-                    textColor = textColor,
-                    accentColor = accentColor,
-                    cursorColor = cursorColor,
-                    emptySlotColor = emptySlotColor,
-                    fontSize = expSize,
-                    depth = depth + 1,
-                    isPlaceholderAllowed = true,
-                    onMoveCursor = onMoveCursor,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.offset(y = (-6).dp).padding(start = 1.dp, end = 1.dp)) {
+                    RenderSlot(
+                        items = item.exp,
+                        path = itemPath + SlotRef(itemIndex, SlotKind.EXP),
+                        cursor = cursor,
+                        cursorVisible = cursorVisible,
+                        textColor = textColor,
+                        accentColor = accentColor,
+                        cursorColor = cursorColor,
+                        emptySlotColor = emptySlotColor,
+                        fontSize = expSize,
+                        depth = depth + 1,
+                        isPlaceholderAllowed = true,
+                        onMoveCursor = onMoveCursor,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(6.dp)
+                        .height((fontSize.value * 1.1f).dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onMoveCursor(MathCursor(itemPath, itemIndex + 1)) },
                 )
             }
         }
@@ -328,10 +408,15 @@ private fun RenderItem(
                     fontSize = fontSize,
                     fontWeight = FontWeight.SemiBold,
                     color = accentColor,
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onMoveCursor(MathCursor(itemPath + SlotRef(itemIndex, SlotKind.LOG_BASE), item.base.size)) },
+                    modifier = Modifier.pointerInput(itemPath, itemIndex, item.base.size) {
+                        detectTapGestures { offset ->
+                            if (offset.x < size.width * 0.35f) {
+                                onMoveCursor(MathCursor(itemPath, itemIndex))
+                            } else {
+                                onMoveCursor(MathCursor(itemPath + SlotRef(itemIndex, SlotKind.LOG_BASE), item.base.size))
+                            }
+                        }
+                    },
                 )
                 Box(modifier = Modifier.offset(y = 6.dp).padding(horizontal = 1.dp)) {
                     RenderSlot(
@@ -365,7 +450,20 @@ private fun RenderItem(
                     isPlaceholderAllowed = true,
                     onMoveCursor = onMoveCursor,
                 )
-                Text(")", fontSize = fontSize, color = textColor.copy(alpha = 0.85f))
+                Text(
+                    ")",
+                    fontSize = fontSize,
+                    color = textColor.copy(alpha = 0.85f),
+                    modifier = Modifier.pointerInput(itemPath, itemIndex, item.arg.size) {
+                        detectTapGestures { offset ->
+                            if (offset.x < size.width / 2f) {
+                                onMoveCursor(MathCursor(itemPath + SlotRef(itemIndex, SlotKind.LOG_ARG), item.arg.size))
+                            } else {
+                                onMoveCursor(MathCursor(itemPath, itemIndex + 1))
+                            }
+                        }
+                    },
+                )
             }
         }
         is DocItem.FuncNode -> {
@@ -373,6 +471,8 @@ private fun RenderItem(
                 StretchingRadical(
                     indexText = "3",
                     items = item.arg,
+                    itemPath = itemPath,
+                    itemIndex = itemIndex,
                     path = itemPath + SlotRef(itemIndex, SlotKind.FUNC_ARG),
                     cursor = cursor,
                     cursorVisible = cursorVisible,
@@ -391,10 +491,15 @@ private fun RenderItem(
                         fontSize = fontSize,
                         fontWeight = FontWeight.SemiBold,
                         color = accentColor,
-                        modifier = Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onMoveCursor(MathCursor(itemPath + SlotRef(itemIndex, SlotKind.FUNC_ARG), item.arg.size)) },
+                        modifier = Modifier.pointerInput(itemPath, itemIndex, item.arg.size) {
+                            detectTapGestures { offset ->
+                                if (offset.x < size.width * 0.35f) {
+                                    onMoveCursor(MathCursor(itemPath, itemIndex))
+                                } else {
+                                    onMoveCursor(MathCursor(itemPath + SlotRef(itemIndex, SlotKind.FUNC_ARG), item.arg.size))
+                                }
+                            }
+                        },
                     )
                     Text("(", fontSize = fontSize, color = textColor.copy(alpha = 0.85f))
                     RenderSlot(
@@ -411,7 +516,20 @@ private fun RenderItem(
                         isPlaceholderAllowed = true,
                         onMoveCursor = onMoveCursor,
                     )
-                    Text(")", fontSize = fontSize, color = textColor.copy(alpha = 0.85f))
+                    Text(
+                        ")",
+                        fontSize = fontSize,
+                        color = textColor.copy(alpha = 0.85f),
+                        modifier = Modifier.pointerInput(itemPath, itemIndex, item.arg.size) {
+                            detectTapGestures { offset ->
+                                if (offset.x < size.width / 2f) {
+                                    onMoveCursor(MathCursor(itemPath + SlotRef(itemIndex, SlotKind.FUNC_ARG), item.arg.size))
+                                } else {
+                                    onMoveCursor(MathCursor(itemPath, itemIndex + 1))
+                                }
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -422,6 +540,8 @@ private fun RenderItem(
 private fun StretchingRadical(
     indexText: String?,
     items: List<DocItem>,
+    itemPath: List<SlotRef>,
+    itemIndex: Int,
     path: List<SlotRef>,
     cursor: MathCursor,
     cursorVisible: Boolean,
@@ -444,6 +564,10 @@ private fun StretchingRadical(
                 .fillMaxHeight()
                 .heightIn(min = (fontSize.value * 1.05f).dp)
                 .width(if (indexText != null) 15.dp else 11.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onMoveCursor(MathCursor(itemPath, itemIndex)) }
                 .drawBehind {
                     val strokeW = 1.7.dp.toPx()
                     val xStart = if (indexText != null) 4.dp.toPx() else 0f
@@ -496,6 +620,16 @@ private fun StretchingRadical(
                 onMoveCursor = onMoveCursor,
             )
         }
+        // Right tap gutter to exit the radical in one tap
+        Box(
+            modifier = Modifier
+                .width(7.dp)
+                .fillMaxHeight()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onMoveCursor(MathCursor(itemPath, itemIndex + 1)) },
+        )
     }
 }
 

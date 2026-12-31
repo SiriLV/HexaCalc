@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -80,6 +81,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -88,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -269,6 +272,7 @@ fun CalculatorScreen(
     val formattedMemory = remember(settings.memoryValue, settings.decimalSeparator) {
         settings.memoryValue.replace('-', '−').replace('.', settings.decimalSeparator.char)
     }
+    val curRootSize by rememberUpdatedState(doc.root.size)
 
     @Composable
     fun actionMenu(compact: Boolean) {
@@ -370,6 +374,13 @@ fun CalculatorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            tapHaptic()
+                            val idx = if (offset.x < size.width * 0.25f) 0 else curRootSize
+                            doc = doc.moveCursorTo(com.hexacalc.app.math.MathCursor(emptyList(), idx))
+                        }
+                    }
                     .verticalScroll(rememberScrollState()),
                 contentAlignment = Alignment.CenterEnd,
             ) {
@@ -548,14 +559,14 @@ fun CalculatorScreen(
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 SciKey(if (invMode) "INV*" else "INV", highlight = invMode, keyHeight, Modifier.weight(1f)) { invMode = !invMode }
-                SciKey(if (invMode) "asin" else "sin", false, keyHeight, Modifier.weight(1f)) {
-                    tapHaptic(); doc = doc.insertFunc(if (invMode) "asin" else "sin")
+                SciKey(if (invMode) "arcsin" else "sin", false, keyHeight, Modifier.weight(1f)) {
+                    tapHaptic(); doc = doc.insertFunc(if (invMode) "arcsin" else "sin")
                 }
-                SciKey(if (invMode) "acos" else "cos", false, keyHeight, Modifier.weight(1f)) {
-                    tapHaptic(); doc = doc.insertFunc(if (invMode) "acos" else "cos")
+                SciKey(if (invMode) "arccos" else "cos", false, keyHeight, Modifier.weight(1f)) {
+                    tapHaptic(); doc = doc.insertFunc(if (invMode) "arccos" else "cos")
                 }
-                SciKey(if (invMode) "atg" else "tg", false, keyHeight, Modifier.weight(1f)) {
-                    tapHaptic(); doc = doc.insertFunc(if (invMode) "atg" else "tg")
+                SciKey(if (invMode) "arctg" else "tg", false, keyHeight, Modifier.weight(1f)) {
+                    tapHaptic(); doc = doc.insertFunc(if (invMode) "arctg" else "tg")
                 }
                 SciKey("π", false, keyHeight, Modifier.weight(1f)) { tapHaptic(); doc = doc.insertAtom("π") }
                 SciKey("e", false, keyHeight, Modifier.weight(1f)) { tapHaptic(); doc = doc.insertAtom("e") }
@@ -847,7 +858,11 @@ private fun SciKey(label: String, highlight: Boolean, height: Dp, modifier: Modi
         Text(
             label,
             color = fg,
-            style = MaterialTheme.typography.labelMedium,
+            fontSize = when {
+                label.length >= 6 -> 10.5.sp
+                label.length == 5 -> 11.5.sp
+                else -> 12.5.sp
+            },
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )

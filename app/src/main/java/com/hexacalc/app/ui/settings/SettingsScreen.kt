@@ -211,7 +211,7 @@ fun SettingsScreen(
 
             ToolCard(stringResource(R.string.settings_about)) {
                 Text(
-                    text = "HexaCalc 1.3.1",
+                    text = "HexaCalc 1.4.0",
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(

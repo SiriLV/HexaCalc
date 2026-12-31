@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,7 +146,8 @@ private val PARAM_PRESETS = listOf(
 @Composable
 fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
     val isRu = java.util.Locale.getDefault().language == "ru"
-    var dim by remember { mutableStateOf(GraphDim.D2) }
+    var dimName by rememberSaveable { mutableStateOf(GraphDim.D2.name) }
+    val dim = GraphDim.valueOf(dimName)
     var nextId by remember { mutableIntStateOf(3) }
     val functions = remember {
         mutableStateListOf(
@@ -166,7 +168,8 @@ fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
     var intB by remember { mutableStateOf("3.14159") }
 
     // 3D state: explicit z(x,y), implicit F(x,y,z)=0, and parametric x(u,v), y(u,v), z(u,v)
-    var mode3d by remember { mutableStateOf(Graph3DMode.EXPLICIT) }
+    var mode3dName by rememberSaveable { mutableStateOf(Graph3DMode.EXPLICIT.name) }
+    val mode3d = Graph3DMode.valueOf(mode3dName)
     var expr3d by remember { mutableStateOf("sin(sqrt(x^2 + y^2))") }
     var implicit3d by remember { mutableStateOf("x^2 + y^2 + z^2 = 9") }
     var paramX by remember { mutableStateOf(PARAM_PRESETS[0].x) }
@@ -283,12 +286,12 @@ fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = dim == GraphDim.D2,
-                    onClick = { dim = GraphDim.D2 },
+                    onClick = { dimName = GraphDim.D2.name },
                     shape = SegmentedButtonDefaults.itemShape(0, 2),
                 ) { Text("2D  y = f(x)") }
                 SegmentedButton(
                     selected = dim == GraphDim.D3,
-                    onClick = { dim = GraphDim.D3 },
+                    onClick = { dimName = GraphDim.D3.name },
                     shape = SegmentedButtonDefaults.itemShape(1, 2),
                 ) { Text("3D  x, y, z") }
             }
@@ -456,17 +459,20 @@ fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = mode3d == Graph3DMode.EXPLICIT,
-                        onClick = { mode3d = Graph3DMode.EXPLICIT },
+                        onClick = { mode3dName = Graph3DMode.EXPLICIT.name },
                         shape = SegmentedButtonDefaults.itemShape(0, 3),
                     ) { Text("z(x,y)", maxLines = 1, fontSize = 12.sp) }
                     SegmentedButton(
                         selected = mode3d == Graph3DMode.IMPLICIT,
-                        onClick = { mode3d = Graph3DMode.IMPLICIT },
+                        onClick = {
+                            mode3dName = Graph3DMode.IMPLICIT.name
+                            if (resolution3d > 20) resolution3d = 16
+                        },
                         shape = SegmentedButtonDefaults.itemShape(1, 3),
                     ) { Text("F(x,y,z)=0", maxLines = 1, fontSize = 12.sp) }
                     SegmentedButton(
                         selected = mode3d == Graph3DMode.PARAMETRIC,
-                        onClick = { mode3d = Graph3DMode.PARAMETRIC },
+                        onClick = { mode3dName = Graph3DMode.PARAMETRIC.name },
                         shape = SegmentedButtonDefaults.itemShape(2, 3),
                     ) { Text("x,y,z(u,v)", maxLines = 1, fontSize = 12.sp) }
                 }

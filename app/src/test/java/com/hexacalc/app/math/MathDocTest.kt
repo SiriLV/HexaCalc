@@ -139,4 +139,33 @@ class MathDocTest {
         val restored = MathDoc.decodeState(encoded)
         assertEquals(doc, restored)
     }
+
+    @Test
+    fun exitFractionAndInsertBeforeFirstDigitAndSafeBackspace() {
+        // ((5+5)/(5×9)) + 4 == 10/45 + 4 == 38/9
+        val doc = MathDoc.EMPTY
+            .insertAtom("(").insertAtom("5").insertAtom("+").insertAtom("5").insertAtom(")")
+            .insertFraction()
+            .insertAtom("5").insertAtom("×").insertAtom("9")
+            .moveRight() // exit denominator straight to root after fraction
+            .insertAtom("+").insertAtom("4")
+        val expr = doc.toExpression()!!
+        assertEquals("38/9", ExactMathEvaluator.evaluateExact(expr))
+
+        // Inserting '(' before the very first digit
+        val withOpen = MathDoc.EMPTY
+            .insertAtom("5").insertAtom("+").insertAtom("3")
+            .moveCursorTo(MathCursor(emptyList(), 0))
+            .insertAtom("(")
+        assertEquals("(5+3", withOpen.toExpression())
+
+        // Backspace at index 0 when nothing to delete is safe no-op
+        assertEquals(MathDoc.EMPTY, MathDoc.EMPTY.backspace())
+        val atZero = MathDoc.EMPTY.insertAtom("5").moveCursorTo(MathCursor(emptyList(), 0)).backspace()
+        assertEquals("5", atZero.toExpression())
+
+        // arc functions through MathDoc
+        val arcDoc = MathDoc.EMPTY.insertFunc("arcsin").insertAtom("0").insertAtom(".").insertAtom("5")
+        assertEquals("30", (MathEngine.evaluate(arcDoc.toExpression()!!, AngleMode.DEG) as MathResult.Value).formatted)
+    }
 }

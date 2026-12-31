@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,10 +99,11 @@ private data class GeoOutput(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GeometryScreen(settings: AppSettings, onBack: () -> Unit) {
-    var shape by remember { mutableStateOf(GeoShape.TRIANGLE) }
-    var p1 by remember { mutableStateOf("3") }
-    var p2 by remember { mutableStateOf("4") }
-    var p3 by remember { mutableStateOf("5") }
+    var shapeName by rememberSaveable { mutableStateOf(GeoShape.TRIANGLE.name) }
+    val shape = GeoShape.valueOf(shapeName)
+    var p1 by rememberSaveable { mutableStateOf("3") }
+    var p2 by rememberSaveable { mutableStateOf("4") }
+    var p3 by rememberSaveable { mutableStateOf("5") }
 
     val a = MathEngine.parseUserNumber(p1) ?: Double.NaN
     val b = MathEngine.parseUserNumber(p2) ?: Double.NaN
@@ -134,7 +136,7 @@ fun GeometryScreen(settings: AppSettings, onBack: () -> Unit) {
                     FilterChip(
                         selected = item == shape,
                         onClick = {
-                            shape = item
+                            shapeName = item.name
                             when (item) {
                                 GeoShape.TRIANGLE -> { p1 = "3"; p2 = "4"; p3 = "5" }
                                 GeoShape.CIRCLE, GeoShape.SPHERE -> { p1 = "5" }

@@ -191,24 +191,31 @@
     <string name="geo_err_polygon">Число сторон должно быть целым от 3 до 100</string>
     <string name="geo_err_positive">Все размеры должны быть положительными числами</string>
     <string name="geo_err_triangle">Невозможный треугольник: сумма любых двух сторон должна быть больше третьей</string>
-    <string name="geo_hypotenuse">Гипотенуза</string>
     <string name="geo_perimeter">Периметр</string>
     <string name="geo_polygon">Многоугольник</string>
     <string name="geo_pyramid">Пирамида</string>
     <string name="geo_rectangle">Прямоугольник</string>
-    <string name="geo_right_triangle">Прямоуг. треуг.</string>
     <string name="geo_sector">Сектор</string>
     <string name="geo_sphere">Шар</string>
     <string name="geo_surface">Площадь поверхности</string>
     <string name="geo_trapezoid">Трапеция</string>
+    <string name="geo_tri_acute">Остроугольный</string>
+    <string name="geo_tri_equilateral">Равносторонний</string>
+    <string name="geo_tri_isosceles">Равнобедренный</string>
+    <string name="geo_tri_obtuse">Тупоугольный</string>
+    <string name="geo_tri_obtuse_isosceles">Тупоугольный равнобедренный</string>
+    <string name="geo_tri_right">Прямоугольный</string>
+    <string name="geo_tri_right_isosceles">Прямоугольный равнобедренный</string>
     <string name="geo_triangle">Треугольник</string>
     <string name="geo_volume">Объём</string>
 
+    <string name="graph_3d_empty">Нет поверхности в заданном диапазоне</string>
+    <string name="graph_3d_implicit_label">Уравнение F(x, y, z) = 0</string>
     <string name="graph_3d_range">Диапазон</string>
     <string name="graph_3d_wireframe">Сетка</string>
     <string name="graph_add_fn">Добавить график</string>
     <string name="graph_functions">Функции</string>
-    <string name="graph_hint">Доступно: x, sin, cos, tan, ln, log, sqrt, abs, ^, pi, e. Щипок — масштаб, свайп — сдвиг.</string>
+    <string name="graph_hint">Доступно: x, y, z, u, v, sin, cos, tg, ctg, arcsin, arccos, arctg, arcctg, ln, log, sqrt, abs, ^, pi, e. Щипок — масштаб, свайп — сдвиг.</string>
     <string name="graph_integral">Интеграл</string>
     <string name="graph_reset">Сбросить вид</string>
     <string name="graph_roots">Корни</string>

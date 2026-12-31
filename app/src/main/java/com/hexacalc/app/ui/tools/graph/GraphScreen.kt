@@ -11,22 +11,22 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CenterFocusStrong
@@ -53,12 +53,14 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -86,6 +88,9 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val PLOT_PALETTE = listOf(
     Color(0xFF7C4DFF),
@@ -100,6 +105,11 @@ private val PLOT_PALETTE = listOf(
     Color(0xFF8D6E63),
 )
 
+private val QUICK_FN_CHIPS = listOf(
+    "sin(", "cos(", "tg(", "ctg(", "arcsin(", "arccos(", "arctg(", "arcctg(",
+    "ln(", "log(", "sqrt(", "abs(", "^", "pi", "e",
+)
+
 private data class PlotFunction(
     val id: Int,
     val expression: String,
@@ -108,10 +118,33 @@ private data class PlotFunction(
 )
 
 private enum class GraphDim { D2, D3 }
+private enum class Graph3DMode { EXPLICIT, IMPLICIT, PARAMETRIC }
+private enum class ParamTarget { X, Y, Z }
+
+private data class ParametricPreset(
+    val labelEn: String,
+    val labelRu: String,
+    val x: String,
+    val y: String,
+    val z: String,
+    val uMin: String,
+    val uMax: String,
+    val vMin: String,
+    val vMax: String,
+)
+
+private val PARAM_PRESETS = listOf(
+    ParametricPreset("Sphere", "Сфера", "3*sin(v)*cos(u)", "3*sin(v)*sin(u)", "3*cos(v)", "0", "6.283", "0", "3.142"),
+    ParametricPreset("Torus", "Тор", "(3+cos(v))*cos(u)", "(3+cos(v))*sin(u)", "sin(v)", "0", "6.283", "0", "6.283"),
+    ParametricPreset("Helicoid", "Геликоид", "u*cos(v)", "u*sin(v)", "0.6*v", "-3", "3", "-6.283", "6.283"),
+    ParametricPreset("Möbius", "Мёбиус", "(2.5+0.5*v*cos(u/2))*cos(u)", "(2.5+0.5*v*cos(u/2))*sin(u)", "0.5*v*sin(u/2)", "0", "6.283", "-1", "1"),
+    ParametricPreset("Cone", "Конус", "v*cos(u)", "v*sin(u)", "v", "0", "6.283", "-3", "3"),
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
+    val isRu = java.util.Locale.getDefault().language == "ru"
     var dim by remember { mutableStateOf(GraphDim.D2) }
     var nextId by remember { mutableIntStateOf(3) }
     val functions = remember {
@@ -132,10 +165,21 @@ fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
     var intA by remember { mutableStateOf("0") }
     var intB by remember { mutableStateOf("3.14159") }
 
-    // 3D state
+    // 3D state: explicit z(x,y), implicit F(x,y,z)=0, and parametric x(u,v), y(u,v), z(u,v)
+    var mode3d by remember { mutableStateOf(Graph3DMode.EXPLICIT) }
     var expr3d by remember { mutableStateOf("sin(sqrt(x^2 + y^2))") }
-    var range3d by remember { mutableDoubleStateOf(6.0) }
-    var resolution3d by remember { mutableIntStateOf(20) }
+    var implicit3d by remember { mutableStateOf("x^2 + y^2 + z^2 = 9") }
+    var paramX by remember { mutableStateOf(PARAM_PRESETS[0].x) }
+    var paramY by remember { mutableStateOf(PARAM_PRESETS[0].y) }
+    var paramZ by remember { mutableStateOf(PARAM_PRESETS[0].z) }
+    var uMinStr by remember { mutableStateOf(PARAM_PRESETS[0].uMin) }
+    var uMaxStr by remember { mutableStateOf(PARAM_PRESETS[0].uMax) }
+    var vMinStr by remember { mutableStateOf(PARAM_PRESETS[0].vMin) }
+    var vMaxStr by remember { mutableStateOf(PARAM_PRESETS[0].vMax) }
+    var activeParamTarget by remember { mutableStateOf(ParamTarget.X) }
+
+    var range3d by remember { mutableDoubleStateOf(5.0) }
+    var resolution3d by remember { mutableIntStateOf(16) }
     var wireframe3d by remember { mutableStateOf(true) }
     var yaw3d by remember { mutableDoubleStateOf(0.68) }
     var pitch3d by remember { mutableDoubleStateOf(0.55) }
@@ -159,6 +203,44 @@ fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
             val a = MathEngine.parseUserNumber(intA)
             val b = MathEngine.parseUserNumber(intB)
             if (a != null && b != null) MathEngine.definiteIntegral(activeExpr, a, b, AngleMode.RAD) else null
+        }
+    }
+
+    // Off-UI debounced 3D mesh generation keeps keyboard responsive for implicit & parametric surfaces
+    val uMin = MathEngine.parseUserNumber(uMinStr) ?: 0.0
+    val uMax = MathEngine.parseUserNumber(uMaxStr) ?: 6.283
+    val vMin = MathEngine.parseUserNumber(vMinStr) ?: 0.0
+    val vMax = MathEngine.parseUserNumber(vMaxStr) ?: 3.142
+    val mesh3d by produceState<Graph3DMeshData?>(
+        initialValue = null,
+        dim, mode3d, expr3d, implicit3d, paramX, paramY, paramZ, uMin, uMax, vMin, vMax, range3d, resolution3d,
+    ) {
+        if (dim != GraphDim.D3) return@produceState
+        delay(80)
+        value = withContext(Dispatchers.Default) {
+            when (mode3d) {
+                Graph3DMode.EXPLICIT -> Graph3DMeshBuilder.buildExplicit(expr3d, range3d, resolution3d)
+                Graph3DMode.IMPLICIT -> Graph3DMeshBuilder.buildImplicit(implicit3d, range3d, resolution3d)
+                Graph3DMode.PARAMETRIC -> Graph3DMeshBuilder.buildParametric(paramX, paramY, paramZ, uMin, uMax, vMin, vMax, resolution3d)
+            }
+        }
+    }
+
+    fun appendToActive2D(token: String) {
+        val target = activeFn ?: return
+        val idx = functions.indexOfFirst { it.id == target.id }
+        if (idx >= 0) functions[idx] = target.copy(expression = target.expression + token)
+    }
+
+    fun appendToActive3D(token: String) {
+        when (mode3d) {
+            Graph3DMode.EXPLICIT -> expr3d += token
+            Graph3DMode.IMPLICIT -> implicit3d += token
+            Graph3DMode.PARAMETRIC -> when (activeParamTarget) {
+                ParamTarget.X -> paramX += token
+                ParamTarget.Y -> paramY += token
+                ParamTarget.Z -> paramZ += token
+            }
         }
     }
 
@@ -188,112 +270,80 @@ fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
             )
         },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+        // Regular scrollable Column prevents LazyColumn index-shift keyboard dismissal while typing formulas
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = dim == GraphDim.D2,
-                        onClick = { dim = GraphDim.D2 },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    ) { Text("2D  y = f(x)") }
-                    SegmentedButton(
-                        selected = dim == GraphDim.D3,
-                        onClick = { dim = GraphDim.D3 },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    ) { Text("3D  z = f(x, y)") }
-                }
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = dim == GraphDim.D2,
+                    onClick = { dim = GraphDim.D2 },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2),
+                ) { Text("2D  y = f(x)") }
+                SegmentedButton(
+                    selected = dim == GraphDim.D3,
+                    onClick = { dim = GraphDim.D3 },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2),
+                ) { Text("3D  x, y, z") }
             }
 
             if (dim == GraphDim.D2) {
-                item {
-                    Graph2DCanvas(
-                        functions = functions.toList(),
-                        activeFnId = activeFn?.id ?: -1,
-                        centerX = centerX,
-                        centerY = centerY,
-                        spanX = spanX,
-                        traceMode = traceMode,
-                        traceX = traceX,
-                        traceY = traceY,
-                        traceSlope = traceSlope,
-                        roots = roots,
-                        showIntegral = showIntegral,
-                        intA = MathEngine.parseUserNumber(intA),
-                        intB = MathEngine.parseUserNumber(intB),
-                        onPanZoom = { newCx, newCy, newSpan ->
-                            centerX = newCx
-                            centerY = newCy
-                            spanX = newSpan
-                        },
-                        onTraceX = { traceX = it },
+                Graph2DCanvas(
+                    functions = functions.toList(),
+                    activeFnId = activeFn?.id ?: -1,
+                    centerX = centerX,
+                    centerY = centerY,
+                    spanX = spanX,
+                    traceMode = traceMode,
+                    traceX = traceX,
+                    traceY = traceY,
+                    traceSlope = traceSlope,
+                    roots = roots,
+                    showIntegral = showIntegral,
+                    intA = MathEngine.parseUserNumber(intA),
+                    intB = MathEngine.parseUserNumber(intB),
+                    onPanZoom = { newCx, newCy, newSpan ->
+                        centerX = newCx
+                        centerY = newCy
+                        spanX = newSpan
+                    },
+                    onTraceX = { traceX = it },
+                )
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = traceMode,
+                        onClick = { traceMode = !traceMode },
+                        label = { Text(stringResource(R.string.graph_trace)) },
                     )
-                }
-
-                item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = traceMode,
-                            onClick = { traceMode = !traceMode },
-                            label = { Text(stringResource(R.string.graph_trace)) },
-                        )
-                        FilterChip(
-                            selected = showIntegral,
-                            onClick = { showIntegral = !showIntegral },
-                            label = { Text(stringResource(R.string.graph_integral)) },
-                        )
-                        Button(
-                            onClick = {
-                                val id = nextId++
-                                functions.add(PlotFunction(id, "cos(x)", id % PLOT_PALETTE.size, true))
-                                activeFnId = id
-                            },
-                        ) {
-                            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.graph_add_fn))
-                        }
+                    FilterChip(
+                        selected = showIntegral,
+                        onClick = { showIntegral = !showIntegral },
+                        label = { Text(stringResource(R.string.graph_integral)) },
+                    )
+                    Button(
+                        onClick = {
+                            val id = nextId++
+                            functions.add(PlotFunction(id, "cos(x)", id % PLOT_PALETTE.size, true))
+                            activeFnId = id
+                        },
+                    ) {
+                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.graph_add_fn))
                     }
                 }
 
-                if (traceMode) {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricTile("x", fmt(traceX), Modifier.weight(1f))
-                            MetricTile("f(x)", traceY?.let(fmt) ?: "—", Modifier.weight(1f))
-                            MetricTile("f'(x)", traceSlope?.let(fmt) ?: "—", Modifier.weight(1f))
-                        }
-                    }
-                }
+                // Quick-insert strip with sin, cos, tg, ctg, arcsin, arccos, arctg, arcctg
+                QuickInsertBar(tokens = listOf("x") + QUICK_FN_CHIPS, onInsert = ::appendToActive2D)
 
-                if (showIntegral) {
-                    item {
-                        ToolCard(title = stringResource(R.string.graph_integral)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NumberInputField(intA, { intA = it }, "a", Modifier.weight(1f))
-                                NumberInputField(intB, { intB = it }, "b", Modifier.weight(1f))
-                            }
-                            Text(
-                                text = "∫ f(x) dx = ${integralVal?.let(fmt) ?: "—"}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-
-                if (roots.isNotEmpty()) {
-                    item {
-                        ToolCard(title = stringResource(R.string.graph_roots)) {
-                            Text(roots.joinToString(", ") { fmt(it) }, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-
-                itemsIndexed(functions, key = { _, fn -> fn.id }) { idx, fn ->
+                functions.forEachIndexed { idx, fn ->
                     val fnColor = PLOT_PALETTE[fn.colorIndex % PLOT_PALETTE.size]
                     val isActive = fn.id == activeFn?.id
                     ToolCard {
@@ -320,7 +370,9 @@ fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
                                 },
                                 label = { Text("f${idx + 1}(x)") },
                                 singleLine = true,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { if (it.isFocused) activeFnId = fn.id },
                                 shape = RoundedCornerShape(14.dp),
                             )
                             IconButton(onClick = { functions[idx] = fn.copy(visible = !fn.visible) }) {
@@ -366,78 +418,237 @@ fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
                     }
                 }
 
-                item {
-                    Text(
-                        text = stringResource(R.string.graph_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (traceMode) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricTile("x", fmt(traceX), Modifier.weight(1f))
+                        MetricTile("f(x)", traceY?.let(fmt) ?: "—", Modifier.weight(1f))
+                        MetricTile("f'(x)", traceSlope?.let(fmt) ?: "—", Modifier.weight(1f))
+                    }
                 }
-            } else {
-                // 3D surface z = f(x, y)
-                item {
-                    Graph3DSurfaceCanvas(
-                        expression = expr3d,
-                        range = range3d,
-                        resolution = resolution3d,
-                        wireframe = wireframe3d,
-                        yaw = yaw3d,
-                        pitch = pitch3d,
-                        zoom = zoom3d,
-                        onOrbitZoom = { dy, dp, dz ->
-                            yaw3d += dy
-                            pitch3d = (pitch3d + dp).coerceIn(0.15, 1.48)
-                            zoom3d = (zoom3d * dz).coerceIn(0.45, 3.0)
-                        },
-                    )
-                }
-                item {
-                    ToolCard(title = stringResource(R.string.graph_functions)) {
-                        val valid3d = remember(expr3d) { MathEngine.compile(expr3d) != null }
-                        OutlinedTextField(
-                            value = expr3d,
-                            onValueChange = { expr3d = it },
-                            label = { Text("z = f(x, y)") },
-                            isError = expr3d.isNotBlank() && !valid3d,
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+
+                if (showIntegral) {
+                    ToolCard(title = stringResource(R.string.graph_integral)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NumberInputField(intA, { intA = it }, "a", Modifier.weight(1f))
+                            NumberInputField(intB, { intB = it }, "b", Modifier.weight(1f))
+                        }
+                        Text(
+                            text = "∫ f(x) dx = ${integralVal?.let(fmt) ?: "—"}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            listOf(
-                                "sin(sqrt(x^2+y^2))",
-                                "sin(x)*cos(y)",
-                                "(x^2-y^2)/6",
-                                "cos(x)+cos(y)",
-                                "exp(-(x^2+y^2)/12)*4",
-                            ).forEach { preset ->
-                                FilterChip(
-                                    selected = expr3d == preset,
-                                    onClick = { expr3d = preset },
-                                    label = { Text(preset) },
-                                )
+                    }
+                }
+
+                if (roots.isNotEmpty()) {
+                    ToolCard(title = stringResource(R.string.graph_roots)) {
+                        Text(roots.joinToString(", ") { fmt(it) }, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.graph_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                // 3D mode selector: Explicit z(x,y), Implicit F(x,y,z)=0, Parametric x,y,z(u,v)
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = mode3d == Graph3DMode.EXPLICIT,
+                        onClick = { mode3d = Graph3DMode.EXPLICIT },
+                        shape = SegmentedButtonDefaults.itemShape(0, 3),
+                    ) { Text("z(x,y)", maxLines = 1, fontSize = 12.sp) }
+                    SegmentedButton(
+                        selected = mode3d == Graph3DMode.IMPLICIT,
+                        onClick = { mode3d = Graph3DMode.IMPLICIT },
+                        shape = SegmentedButtonDefaults.itemShape(1, 3),
+                    ) { Text("F(x,y,z)=0", maxLines = 1, fontSize = 12.sp) }
+                    SegmentedButton(
+                        selected = mode3d == Graph3DMode.PARAMETRIC,
+                        onClick = { mode3d = Graph3DMode.PARAMETRIC },
+                        shape = SegmentedButtonDefaults.itemShape(2, 3),
+                    ) { Text("x,y,z(u,v)", maxLines = 1, fontSize = 12.sp) }
+                }
+
+                Graph3DMeshCanvas(
+                    mesh = mesh3d,
+                    wireframe = wireframe3d,
+                    yaw = yaw3d,
+                    pitch = pitch3d,
+                    zoom = zoom3d,
+                    onOrbitZoom = { dy, dp, dz ->
+                        yaw3d += dy
+                        pitch3d = (pitch3d + dp).coerceIn(-1.48, 1.48)
+                        zoom3d = (zoom3d * dz).coerceIn(0.45, 3.0)
+                    },
+                )
+
+                val vars = when (mode3d) {
+                    Graph3DMode.EXPLICIT -> listOf("x", "y")
+                    Graph3DMode.IMPLICIT -> listOf("x", "y", "z", "=")
+                    Graph3DMode.PARAMETRIC -> listOf("u", "v")
+                }
+                QuickInsertBar(tokens = vars + QUICK_FN_CHIPS, onInsert = ::appendToActive3D)
+
+                ToolCard(title = stringResource(R.string.graph_functions)) {
+                    when (mode3d) {
+                        Graph3DMode.EXPLICIT -> {
+                            val valid = remember(expr3d) { MathEngine.compile(expr3d) != null }
+                            OutlinedTextField(
+                                value = expr3d,
+                                onValueChange = { expr3d = it },
+                                label = { Text("z = f(x, y)") },
+                                isError = expr3d.isNotBlank() && !valid,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(
+                                    "sin(sqrt(x^2+y^2))",
+                                    "sin(x)*cos(y)",
+                                    "(x^2-y^2)/6",
+                                    "arctg(x*y)",
+                                    "exp(-(x^2+y^2)/12)*4",
+                                ).forEach { preset ->
+                                    FilterChip(selected = expr3d == preset, onClick = { expr3d = preset }, label = { Text(preset) })
+                                }
                             }
                         }
-                        Text("${stringResource(R.string.graph_3d_range)}: ±${fmt(range3d)}", style = MaterialTheme.typography.labelLarge)
-                        Slider(range3d.toFloat(), { range3d = it.toDouble() }, valueRange = 2f..15f)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.graph_3d_wireframe))
-                            Switch(checked = wireframe3d, onCheckedChange = { wireframe3d = it })
+                        Graph3DMode.IMPLICIT -> {
+                            val valid = remember(implicit3d) { Graph3DMeshBuilder.compileImplicit(implicit3d) != null }
+                            OutlinedTextField(
+                                value = implicit3d,
+                                onValueChange = { implicit3d = it },
+                                label = { Text(stringResource(R.string.graph_3d_implicit_label)) },
+                                isError = implicit3d.isNotBlank() && !valid,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(
+                                    "x^2+y^2+z^2=9",
+                                    "(sqrt(x^2+y^2)-3)^2+z^2=1.2",
+                                    "x^2/16+y^2/9+z^2/4=1",
+                                    "x^2+y^2-z^2=0",
+                                    "x^2+y^2-z^2=2",
+                                    "sin(x)*cos(y)+sin(y)*cos(z)+sin(z)*cos(x)=0",
+                                ).forEach { preset ->
+                                    FilterChip(selected = implicit3d == preset, onClick = { implicit3d = preset }, label = { Text(preset) })
+                                }
+                            }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(14, 20, 26).forEach { res ->
-                                FilterChip(
-                                    selected = resolution3d == res,
-                                    onClick = { resolution3d = res },
-                                    label = { Text("${res}×$res") },
-                                )
+                        Graph3DMode.PARAMETRIC -> {
+                            OutlinedTextField(
+                                value = paramX,
+                                onValueChange = { paramX = it },
+                                label = { Text("x(u, v) =") },
+                                isError = paramX.isNotBlank() && MathEngine.compile(paramX) == null,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) activeParamTarget = ParamTarget.X },
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            OutlinedTextField(
+                                value = paramY,
+                                onValueChange = { paramY = it },
+                                label = { Text("y(u, v) =") },
+                                isError = paramY.isNotBlank() && MathEngine.compile(paramY) == null,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) activeParamTarget = ParamTarget.Y },
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            OutlinedTextField(
+                                value = paramZ,
+                                onValueChange = { paramZ = it },
+                                label = { Text("z(u, v) =") },
+                                isError = paramZ.isNotBlank() && MathEngine.compile(paramZ) == null,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) activeParamTarget = ParamTarget.Z },
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                NumberInputField(uMinStr, { uMinStr = it }, "u min", Modifier.weight(1f))
+                                NumberInputField(uMaxStr, { uMaxStr = it }, "u max", Modifier.weight(1f))
+                                NumberInputField(vMinStr, { vMinStr = it }, "v min", Modifier.weight(1f))
+                                NumberInputField(vMaxStr, { vMaxStr = it }, "v max", Modifier.weight(1f))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                PARAM_PRESETS.forEach { p ->
+                                    FilterChip(
+                                        selected = paramX == p.x && paramY == p.y && paramZ == p.z,
+                                        onClick = {
+                                            paramX = p.x; paramY = p.y; paramZ = p.z
+                                            uMinStr = p.uMin; uMaxStr = p.uMax; vMinStr = p.vMin; vMaxStr = p.vMax
+                                        },
+                                        label = { Text(if (isRu) p.labelRu else p.labelEn) },
+                                    )
+                                }
                             }
                         }
                     }
+
+                    if (mode3d != Graph3DMode.PARAMETRIC) {
+                        Text("${stringResource(R.string.graph_3d_range)}: ±${fmt(range3d)}", style = MaterialTheme.typography.labelLarge)
+                        Slider(range3d.toFloat(), { range3d = it.toDouble() }, valueRange = 2f..15f)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.graph_3d_wireframe))
+                        Switch(checked = wireframe3d, onCheckedChange = { wireframe3d = it })
+                    }
+                    val resOptions = if (mode3d == Graph3DMode.IMPLICIT) listOf(12, 16, 20) else listOf(14, 20, 26)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        resOptions.forEach { res ->
+                            FilterChip(
+                                selected = resolution3d == res,
+                                onClick = { resolution3d = res },
+                                label = { Text("${res}×$res") },
+                            )
+                        }
+                    }
+                    if (mesh3d?.valid == false) {
+                        Text(
+                            text = stringResource(R.string.graph_3d_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickInsertBar(tokens: List<String>, onInsert: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        tokens.forEach { tok ->
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable { onInsert(tok) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = tok.removeSuffix("("),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
@@ -481,7 +692,7 @@ private fun Graph2DCanvas(
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(340.dp)
+            .height(320.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .pointerInput(traceMode) {
@@ -499,7 +710,6 @@ private fun Graph2DCanvas(
                         val oldUnitsPerPx = oldSpan / w
                         val oldSpanY = h * oldUnitsPerPx
 
-                        // World coordinate under pinch centroid stays fixed during zoom
                         val anchorX = (curCx - oldSpan / 2.0) + centroid.x * oldUnitsPerPx
                         val anchorY = (curCy + oldSpanY / 2.0) - centroid.y * oldUnitsPerPx
 
@@ -531,7 +741,6 @@ private fun Graph2DCanvas(
         val xAxisY = sy(0.0).coerceIn(18f, h - 24f)
         val yAxisX = sx(0.0).coerceIn(32f, w - 18f)
 
-        // Grid + numeric X ticks
         var gx = floor(xMin / step) * step
         while (gx <= xMax + step * 0.001) {
             val px = sx(gx)
@@ -545,7 +754,6 @@ private fun Graph2DCanvas(
             gx += step
         }
 
-        // Grid + numeric Y ticks
         var gy = floor(yMin / step) * step
         while (gy <= yMax + step * 0.001) {
             val py = sy(gy)
@@ -559,23 +767,13 @@ private fun Graph2DCanvas(
             gy += step
         }
 
-        // Axes + origin 0 label
-        if (0.0 in xMin..xMax) {
-            val x0 = sx(0.0)
-            drawLine(axisColor, Offset(x0, 0f), Offset(x0, h), strokeWidth = 2.6f)
-        }
-        if (0.0 in yMin..yMax) {
-            val y0 = sy(0.0)
-            drawLine(axisColor, Offset(0f, y0), Offset(w, y0), strokeWidth = 2.6f)
-        }
+        if (0.0 in xMin..xMax) drawLine(axisColor, Offset(sx(0.0), 0f), Offset(sx(0.0), h), strokeWidth = 2.6f)
+        if (0.0 in yMin..yMax) drawLine(axisColor, Offset(0f, sy(0.0)), Offset(w, sy(0.0)), strokeWidth = 2.6f)
         if (0.0 in xMin..xMax && 0.0 in yMin..yMax) {
-            val tm0 = measurer.measure("0", tickStyle)
-            drawText(tm0, topLeft = Offset(sx(0.0) + 4f, sy(0.0) + 4f))
+            drawText(measurer.measure("0", tickStyle), topLeft = Offset(sx(0.0) + 4f, sy(0.0) + 4f))
         }
 
         val activeCompiled = activeFn?.let { compiledMap[it.id] }
-
-        // Integral shade
         if (showIntegral && activeFn != null && activeFn.visible && activeCompiled != null && intA != null && intB != null && intA != intB) {
             val lo = minOf(intA, intB)
             val hi = maxOf(intA, intB)
@@ -592,7 +790,6 @@ private fun Graph2DCanvas(
             drawPath(path, activeColor.copy(alpha = 0.22f))
         }
 
-        // Curves
         functions.forEach { fn ->
             if (!fn.visible || fn.expression.isBlank()) return@forEach
             val cFn = compiledMap[fn.id] ?: return@forEach
@@ -623,12 +820,10 @@ private fun Graph2DCanvas(
             drawPath(path, color, style = Stroke(width = if (fn.id == activeFnId) 5.2f else 3.2f))
         }
 
-        // Roots
         roots.forEach { r ->
             drawCircle(activeColor, radius = 7f, center = Offset(sx(r), sy(0.0)), style = Stroke(2.5f))
         }
 
-        // Trace cursor + tangent
         if (traceMode && traceY != null) {
             val cx = sx(traceX)
             val cy = sy(traceY)
@@ -648,10 +843,8 @@ private fun Graph2DCanvas(
 }
 
 @Composable
-private fun Graph3DSurfaceCanvas(
-    expression: String,
-    range: Double,
-    resolution: Int,
+private fun Graph3DMeshCanvas(
+    mesh: Graph3DMeshData?,
     wireframe: Boolean,
     yaw: Double,
     pitch: Double,
@@ -666,23 +859,10 @@ private fun Graph3DSurfaceCanvas(
     val midColor = Color(0xFF00BFA5)
     val highColor = Color(0xFFFF8A33)
 
-    val grid = remember(expression, range, resolution) {
-        val compiled = MathEngine.compile(expression)
-        val n = resolution.coerceIn(10, 30)
-        val step = (2.0 * range) / n
-        Array(n + 1) { i ->
-            val x = -range + i * step
-            DoubleArray(n + 1) { j ->
-                val y = -range + j * step
-                compiled?.evaluate(x, y, AngleMode.RAD)?.coerceIn(-range * 2.5, range * 2.5) ?: Double.NaN
-            }
-        }
-    }
-
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(340.dp)
+            .height(330.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .pointerInput(Unit) {
@@ -696,21 +876,7 @@ private fun Graph3DSurfaceCanvas(
             },
     ) {
         val cx = size.width / 2f
-        val cy = size.height / 2f + 12f
-        val n = grid.size - 1
-        var zMin = Double.POSITIVE_INFINITY
-        var zMax = Double.NEGATIVE_INFINITY
-        for (i in 0..n) for (j in 0..n) {
-            val v = grid[i][j]
-            if (v.isFinite()) {
-                if (v < zMin) zMin = v
-                if (v > zMax) zMax = v
-            }
-        }
-        if (!zMin.isFinite() || !zMax.isFinite()) return@Canvas
-        val zSpan = (zMax - zMin).takeIf { it > 1e-6 } ?: 1.0
-        val zMid = (zMin + zMax) * 0.5
-
+        val cy = size.height / 2f + 10f
         val cosY = cos(yaw)
         val sinY = sin(yaw)
         val cosP = cos(pitch)
@@ -718,11 +884,11 @@ private fun Graph3DSurfaceCanvas(
         val baseScale = (minOf(size.width, size.height) * 0.34 * zoom).toFloat()
 
         data class Proj(val x: Float, val y: Float, val depth: Double)
-        fun project(nx: Double, ny: Double, nz: Double): Proj {
-            val rx = nx * cosY - ny * sinY
-            val ry = nx * sinY + ny * cosY
-            val rz = nz * cosP - ry * sinP
-            val depth = ry * cosP + nz * sinP
+        fun project(v: Vec3): Proj {
+            val rx = v.x * cosY - v.y * sinY
+            val ry = v.x * sinY + v.y * cosY
+            val rz = v.z * cosP - ry * sinP
+            val depth = ry * cosP + v.z * sinP
             val persp = 4.2 / (4.2 + depth * 0.55)
             return Proj(
                 x = cx + (rx * persp * baseScale).toFloat(),
@@ -732,56 +898,48 @@ private fun Graph3DSurfaceCanvas(
         }
 
         // Draw axes triad
-        val origin = project(-1.0, -1.0, -0.7)
-        val axX = project(1.12, -1.0, -0.7)
-        val axY = project(-1.0, 1.12, -0.7)
-        val axZ = project(-1.0, -1.0, 0.85)
+        val origin = project(Vec3(-1f, -1f, -1f))
+        val axX = project(Vec3(1.12f, -1f, -1f))
+        val axY = project(Vec3(-1f, 1.12f, -1f))
+        val axZ = project(Vec3(-1f, -1f, 1.08f))
         drawLine(axisColor, Offset(origin.x, origin.y), Offset(axX.x, axX.y), strokeWidth = 2.4f)
         drawLine(axisColor, Offset(origin.x, origin.y), Offset(axY.x, axY.y), strokeWidth = 2.4f)
         drawLine(axisColor, Offset(origin.x, origin.y), Offset(axZ.x, axZ.y), strokeWidth = 2.4f)
-        drawText(measurer.measure("X (${formatTick(range, range)})", labelStyle), topLeft = Offset(axX.x - 16f, axX.y))
-        drawText(measurer.measure("Y (${formatTick(range, range)})", labelStyle), topLeft = Offset(axY.x - 16f, axY.y))
-        drawText(measurer.measure("Z [${formatTick(zMin, zSpan)}..${formatTick(zMax, zSpan)}]", labelStyle), topLeft = Offset(axZ.x - 12f, axZ.y - 16f))
+        drawText(measurer.measure(mesh?.xLabel ?: "X", labelStyle), topLeft = Offset(axX.x - 16f, axX.y))
+        drawText(measurer.measure(mesh?.yLabel ?: "Y", labelStyle), topLeft = Offset(axY.x - 16f, axY.y))
+        drawText(measurer.measure(mesh?.zLabel ?: "Z", labelStyle), topLeft = Offset(axZ.x - 12f, axZ.y - 16f))
 
-        // Build depth-sorted surface quads
-        data class Quad(val p0: Proj, val p1: Proj, val p2: Proj, val p3: Proj, val depth: Double, val t: Float)
-        val quads = ArrayList<Quad>(n * n)
-        for (i in 0 until n) {
-            val nx0 = -1.0 + 2.0 * i / n
-            val nx1 = -1.0 + 2.0 * (i + 1) / n
-            for (j in 0 until n) {
-                val z00 = grid[i][j]
-                val z10 = grid[i + 1][j]
-                val z11 = grid[i + 1][j + 1]
-                val z01 = grid[i][j + 1]
-                if (!z00.isFinite() || !z10.isFinite() || !z11.isFinite() || !z01.isFinite()) continue
-                val ny0 = -1.0 + 2.0 * j / n
-                val ny1 = -1.0 + 2.0 * (j + 1) / n
-                val nz00 = (z00 - zMid) / zSpan * 1.1
-                val nz10 = (z10 - zMid) / zSpan * 1.1
-                val nz11 = (z11 - zMid) / zSpan * 1.1
-                val nz01 = (z01 - zMid) / zSpan * 1.1
-                val p0 = project(nx0, ny0, nz00)
-                val p1 = project(nx1, ny0, nz10)
-                val p2 = project(nx1, ny1, nz11)
-                val p3 = project(nx0, ny1, nz01)
-                val avgZ = (z00 + z10 + z11 + z01) * 0.25
-                val t = ((avgZ - zMin) / zSpan).toFloat().coerceIn(0f, 1f)
-                quads += Quad(p0, p1, p2, p3, (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25, t)
-            }
-        }
-        quads.sortByDescending { it.depth }
-        val path = Path()
+        val quads = mesh?.quads ?: return@Canvas
+        data class DrawnQuad(val p0: Proj, val p1: Proj, val p2: Proj, val p3: Proj, val depth: Double, val color: Color)
+        val lightX = 0.45f; val lightY = -0.55f; val lightZ = 0.70f
+        val drawn = ArrayList<DrawnQuad>(quads.size)
         for (q in quads) {
+            val p0 = project(q.p0)
+            val p1 = project(q.p1)
+            val p2 = project(q.p2)
+            val p3 = project(q.p3)
+            val base = if (q.colorT < 0.5f) lerp(lowColor, midColor, q.colorT * 2f) else lerp(midColor, highColor, (q.colorT - 0.5f) * 2f)
+            val ndotl = abs(q.normal.x * lightX + q.normal.y * lightY + q.normal.z * lightZ).coerceIn(0f, 1f)
+            val shade = 0.52f + 0.48f * ndotl
+            val shaded = Color(
+                red = (base.red * shade).coerceIn(0f, 1f),
+                green = (base.green * shade).coerceIn(0f, 1f),
+                blue = (base.blue * shade).coerceIn(0f, 1f),
+                alpha = 0.90f,
+            )
+            drawn += DrawnQuad(p0, p1, p2, p3, (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25, shaded)
+        }
+        drawn.sortByDescending { it.depth }
+        val path = Path()
+        for (dq in drawn) {
             path.reset()
-            path.moveTo(q.p0.x, q.p0.y)
-            path.lineTo(q.p1.x, q.p1.y)
-            path.lineTo(q.p2.x, q.p2.y)
-            path.lineTo(q.p3.x, q.p3.y)
+            path.moveTo(dq.p0.x, dq.p0.y)
+            path.lineTo(dq.p1.x, dq.p1.y)
+            path.lineTo(dq.p2.x, dq.p2.y)
+            path.lineTo(dq.p3.x, dq.p3.y)
             path.close()
-            val c = if (q.t < 0.5f) lerp(lowColor, midColor, q.t * 2f) else lerp(midColor, highColor, (q.t - 0.5f) * 2f)
-            drawPath(path, c.copy(alpha = 0.88f))
-            if (wireframe) drawPath(path, wireColor, style = Stroke(width = 0.8f))
+            drawPath(path, dq.color)
+            if (wireframe) drawPath(path, wireColor, style = Stroke(width = 0.7f))
         }
     }
 }

@@ -7,8 +7,9 @@ import kotlin.math.abs
 
 object MathEngine {
     private val SINGLE_ARG_FUNCTIONS = setOf(
-        "sin", "cos", "tan", "tg", "asin", "acos", "atan", "atg", "ctg",
-        "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+        "sin", "cos", "tan", "tg", "cot", "ctg",
+        "asin", "arcsin", "acos", "arccos", "atan", "arctan", "atg", "arctg", "acot", "arccot", "actg", "arcctg",
+        "sinh", "cosh", "tanh", "asinh", "arcsinh", "acosh", "arccosh", "atanh", "arctanh",
         "ln", "log", "log10", "log2", "exp",
         "sqrt", "cbrt", "abs", "floor", "ceil", "round", "fact",
     )
@@ -16,14 +17,24 @@ object MathEngine {
 
     /** Pre-tokenized expression for fast repeated evaluation in graphing, roots, and integrals. */
     class CompiledExpression internal constructor(private val tokens: List<Token>) {
-        fun evaluate(x: Double, y: Double = 0.0, angleMode: AngleMode = AngleMode.RAD): Double? {
-            if (!x.isFinite() || !y.isFinite()) return null
+        fun evaluate(
+            x: Double,
+            y: Double = 0.0,
+            angleMode: AngleMode = AngleMode.RAD,
+            z: Double = 0.0,
+            u: Double = 0.0,
+            v: Double = 0.0,
+        ): Double? {
+            if (!x.isFinite() || !y.isFinite() || !z.isFinite() || !u.isFinite() || !v.isFinite()) return null
             return runCatching {
                 val parser = Parser(
                     tokens = tokens,
                     angleMode = angleMode,
                     xValue = BigDecimal.valueOf(x),
                     yValue = BigDecimal.valueOf(y),
+                    zValue = BigDecimal.valueOf(z),
+                    uValue = BigDecimal.valueOf(u),
+                    vValue = BigDecimal.valueOf(v),
                     ansValue = BigDecimal.ZERO,
                 )
                 val value = parser.parseExpression().toDouble()
@@ -344,6 +355,9 @@ object MathEngine {
         private val xValue: BigDecimal?,
         private val ansValue: BigDecimal,
         private val yValue: BigDecimal? = null,
+        private val zValue: BigDecimal? = null,
+        private val uValue: BigDecimal? = null,
+        private val vValue: BigDecimal? = null,
     ) {
         private var pos = 0
 
@@ -483,6 +497,9 @@ object MathEngine {
                 "ans" -> ansValue
                 "x" -> xValue ?: throw MathEvalException(MathError.SYNTAX)
                 "y" -> yValue ?: throw MathEvalException(MathError.SYNTAX)
+                "z" -> zValue ?: throw MathEvalException(MathError.SYNTAX)
+                "u" -> uValue ?: throw MathEvalException(MathError.SYNTAX)
+                "v" -> vValue ?: throw MathEvalException(MathError.SYNTAX)
                 "log" -> {
                     if (peek() == Token.LParen) {
                         consume()
@@ -519,8 +536,18 @@ object MathEngine {
                     }
                     when (name) {
                         "tg" -> MathFunctions.applyUnary("tan", arg, angleMode)
-                        "atg" -> MathFunctions.applyUnary("atan", arg, angleMode)
-                        "ctg" -> MathFunctions.divide(BigDecimal.ONE, MathFunctions.applyUnary("tan", arg, angleMode))
+                        "cot", "ctg" -> MathFunctions.divide(BigDecimal.ONE, MathFunctions.applyUnary("tan", arg, angleMode))
+                        "arcsin" -> MathFunctions.applyUnary("asin", arg, angleMode)
+                        "arccos" -> MathFunctions.applyUnary("acos", arg, angleMode)
+                        "atg", "arctan", "arctg" -> MathFunctions.applyUnary("atan", arg, angleMode)
+                        "acot", "arccot", "actg", "arcctg" -> {
+                            val halfPi = if (angleMode == AngleMode.DEG) BigDecimal.valueOf(90)
+                            else MathFunctions.PI_BD.divide(BigDecimal.valueOf(2), MathFunctions.CONTEXT)
+                            halfPi.subtract(MathFunctions.applyUnary("atan", arg, angleMode), MathFunctions.CONTEXT)
+                        }
+                        "arcsinh" -> MathFunctions.applyUnary("asinh", arg, angleMode)
+                        "arccosh" -> MathFunctions.applyUnary("acosh", arg, angleMode)
+                        "arctanh" -> MathFunctions.applyUnary("atanh", arg, angleMode)
                         else -> MathFunctions.applyUnary(name, arg, angleMode)
                     }
                 }

@@ -191,24 +191,31 @@
     <string name="geo_err_polygon">Number of sides must be an integer from 3 to 100</string>
     <string name="geo_err_positive">All dimensions must be positive numbers</string>
     <string name="geo_err_triangle">Impossible triangle: sum of any two sides must exceed the third</string>
-    <string name="geo_hypotenuse">Hypotenuse</string>
     <string name="geo_perimeter">Perimeter</string>
     <string name="geo_polygon">Polygon</string>
     <string name="geo_pyramid">Pyramid</string>
     <string name="geo_rectangle">Rectangle</string>
-    <string name="geo_right_triangle">Right triangle</string>
     <string name="geo_sector">Sector</string>
     <string name="geo_sphere">Sphere</string>
     <string name="geo_surface">Surface area</string>
     <string name="geo_trapezoid">Trapezoid</string>
+    <string name="geo_tri_acute">Acute scalene</string>
+    <string name="geo_tri_equilateral">Equilateral</string>
+    <string name="geo_tri_isosceles">Isosceles</string>
+    <string name="geo_tri_obtuse">Obtuse scalene</string>
+    <string name="geo_tri_obtuse_isosceles">Obtuse isosceles</string>
+    <string name="geo_tri_right">Right triangle</string>
+    <string name="geo_tri_right_isosceles">Right isosceles</string>
     <string name="geo_triangle">Triangle</string>
     <string name="geo_volume">Volume</string>
 
+    <string name="graph_3d_empty">No valid surface in this range</string>
+    <string name="graph_3d_implicit_label">Equation F(x, y, z) = 0</string>
     <string name="graph_3d_range">Range</string>
     <string name="graph_3d_wireframe">Wireframe</string>
     <string name="graph_add_fn">Add plot</string>
     <string name="graph_functions">Functions</string>
-    <string name="graph_hint">Supports x, sin, cos, tan, ln, log, sqrt, abs, ^, pi, e. Pinch to zoom, drag to pan.</string>
+    <string name="graph_hint">Supports x, y, z, u, v, sin, cos, tg, ctg, arcsin, arccos, arctg, arcctg, ln, log, sqrt, abs, ^, pi, e. Pinch to zoom, drag to pan.</string>
     <string name="graph_integral">Integral</string>
     <string name="graph_reset">Reset view</string>
     <string name="graph_roots">Roots</string>

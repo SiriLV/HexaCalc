@@ -5,15 +5,18 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -48,27 +51,38 @@ import com.hexacalc.app.ui.common.MetricTile
 import com.hexacalc.app.ui.common.NumberInputField
 import com.hexacalc.app.ui.common.ToolCard
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.acos
-import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-private enum class GeoShape(@param:StringRes val labelRes: Int, val is3d: Boolean) {
-    TRIANGLE(R.string.geo_triangle, false),
-    RIGHT_TRIANGLE(R.string.geo_right_triangle, false),
-    CIRCLE(R.string.geo_circle, false),
-    SECTOR(R.string.geo_sector, false),
-    RECTANGLE(R.string.geo_rectangle, false),
-    TRAPEZOID(R.string.geo_trapezoid, false),
-    POLYGON(R.string.geo_polygon, false),
-    SPHERE(R.string.geo_sphere, true),
-    CYLINDER(R.string.geo_cylinder, true),
-    CONE(R.string.geo_cone, true),
-    BOX(R.string.geo_box, true),
-    PYRAMID(R.string.geo_pyramid, true),
+private enum class GeoShape(@param:StringRes val labelRes: Int) {
+    TRIANGLE(R.string.geo_triangle),
+    CIRCLE(R.string.geo_circle),
+    SECTOR(R.string.geo_sector),
+    RECTANGLE(R.string.geo_rectangle),
+    TRAPEZOID(R.string.geo_trapezoid),
+    POLYGON(R.string.geo_polygon),
+    SPHERE(R.string.geo_sphere),
+    CYLINDER(R.string.geo_cylinder),
+    CONE(R.string.geo_cone),
+    BOX(R.string.geo_box),
+    PYRAMID(R.string.geo_pyramid),
 }
+
+private data class TriangleInfo(
+    @param:StringRes val typeRes: Int,
+    val angA: Double,
+    val angB: Double,
+    val angC: Double,
+    val rightVertex: Char?, // 'A', 'B', 'C'
+    val eqAB: Boolean,
+    val eqBC: Boolean,
+    val eqAC: Boolean,
+)
 
 private data class GeoOutput(
     val primaryLabelRes: Int,
@@ -78,14 +92,16 @@ private data class GeoOutput(
     val formula: String,
     @param:StringRes val errorRes: Int? = null,
     val extraInfo: String? = null,
+    val triangleInfo: TriangleInfo? = null,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GeometryScreen(settings: AppSettings, onBack: () -> Unit) {
     var shape by remember { mutableStateOf(GeoShape.TRIANGLE) }
-    var p1 by remember { mutableStateOf("5") }
-    var p2 by remember { mutableStateOf("6") }
-    var p3 by remember { mutableStateOf("7") }
+    var p1 by remember { mutableStateOf("3") }
+    var p2 by remember { mutableStateOf("4") }
+    var p3 by remember { mutableStateOf("5") }
 
     val a = MathEngine.parseUserNumber(p1) ?: Double.NaN
     val b = MathEngine.parseUserNumber(p2) ?: Double.NaN
@@ -96,142 +112,180 @@ fun GeometryScreen(settings: AppSettings, onBack: () -> Unit) {
     }
     val out = remember(shape, a, b, c) { computeShape(shape, a, b, c, fmt) }
 
+    // Regular verticalScroll Column + fixed input position prevents focus/keyboard dismissal when errors toggle
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = { HexaTopBar(stringResource(R.string.tool_geometry), onBack = onBack) },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GeoShape.entries.forEach { item ->
-                        FilterChip(
-                            selected = item == shape,
-                            onClick = {
-                                shape = item
-                                when (item) {
-                                    GeoShape.TRIANGLE -> { p1 = "5"; p2 = "6"; p3 = "7" }
-                                    GeoShape.RIGHT_TRIANGLE -> { p1 = "3"; p2 = "4" }
-                                    GeoShape.CIRCLE, GeoShape.SPHERE -> { p1 = "5" }
-                                    GeoShape.SECTOR -> { p1 = "6"; p2 = "120" }
-                                    GeoShape.RECTANGLE -> { p1 = "8"; p2 = "5" }
-                                    GeoShape.TRAPEZOID -> { p1 = "4"; p2 = "9"; p3 = "4" }
-                                    GeoShape.POLYGON -> { p1 = "6"; p2 = "4" }
-                                    GeoShape.CYLINDER, GeoShape.CONE -> { p1 = "3"; p2 = "7" }
-                                    GeoShape.BOX -> { p1 = "6"; p2 = "4"; p3 = "3" }
-                                    GeoShape.PYRAMID -> { p1 = "5"; p2 = "7" }
-                                }
-                            },
-                            label = { Text(stringResource(item.labelRes)) },
-                        )
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GeoShape.entries.forEach { item ->
+                    FilterChip(
+                        selected = item == shape,
+                        onClick = {
+                            shape = item
+                            when (item) {
+                                GeoShape.TRIANGLE -> { p1 = "3"; p2 = "4"; p3 = "5" }
+                                GeoShape.CIRCLE, GeoShape.SPHERE -> { p1 = "5" }
+                                GeoShape.SECTOR -> { p1 = "6"; p2 = "120" }
+                                GeoShape.RECTANGLE -> { p1 = "8"; p2 = "5" }
+                                GeoShape.TRAPEZOID -> { p1 = "4"; p2 = "9"; p3 = "4" }
+                                GeoShape.POLYGON -> { p1 = "6"; p2 = "4" }
+                                GeoShape.CYLINDER, GeoShape.CONE -> { p1 = "3"; p2 = "7" }
+                                GeoShape.BOX -> { p1 = "6"; p2 = "4"; p3 = "3" }
+                                GeoShape.PYRAMID -> { p1 = "5"; p2 = "7" }
+                            }
+                        },
+                        label = { Text(stringResource(item.labelRes)) },
+                    )
                 }
             }
 
-            item {
-                HeroResultCard(
-                    label = stringResource(out.primaryLabelRes),
-                    value = out.primaryValue?.let(fmt) ?: "—",
-                    subtitle = out.formula,
+            HeroResultCard(
+                label = stringResource(out.primaryLabelRes),
+                value = out.primaryValue?.let(fmt) ?: "—",
+                subtitle = out.triangleInfo?.let {
+                    "${stringResource(it.typeRes)} · ${out.formula}"
+                } ?: out.formula,
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(
+                    label = stringResource(out.secondaryLabelRes),
+                    value = out.secondaryValue?.let(fmt) ?: "—",
+                    modifier = Modifier.weight(1f),
+                )
+                MetricTile(
+                    label = stringResource(R.string.geo_angles_info),
+                    value = out.extraInfo ?: "—",
+                    modifier = Modifier.weight(1.3f),
                 )
             }
 
+            ParametricShapeCanvas(
+                shape = shape,
+                a = a,
+                b = b,
+                c = c,
+                valid = out.errorRes == null,
+                triangleInfo = out.triangleInfo,
+                fmt = fmt,
+            )
+
+            // Input card stays in a stable slot so the soft keyboard never closes while typing
+            ToolCard {
+                when (shape) {
+                    GeoShape.TRIANGLE -> {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                Triple("3", "4", "5") to "3-4-5",
+                                Triple("5", "5", "5") to "5-5-5",
+                                Triple("5", "5", "7") to "5-5-7",
+                                Triple("5", "6", "7") to "5-6-7",
+                            ).forEach { (vals, label) ->
+                                FilterChip(
+                                    selected = p1 == vals.first && p2 == vals.second && p3 == vals.third,
+                                    onClick = { p1 = vals.first; p2 = vals.second; p3 = vals.third },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        NumberInputField(p1, { p1 = it }, "a")
+                        NumberInputField(p2, { p2 = it }, "b")
+                        NumberInputField(p3, { p3 = it }, "c")
+                    }
+                    GeoShape.CIRCLE, GeoShape.SPHERE -> {
+                        NumberInputField(p1, { p1 = it }, "r")
+                    }
+                    GeoShape.SECTOR -> {
+                        NumberInputField(p1, { p1 = it }, "r")
+                        NumberInputField(p2, { p2 = it }, "α (°)")
+                    }
+                    GeoShape.RECTANGLE -> {
+                        NumberInputField(p1, { p1 = it }, "a")
+                        NumberInputField(p2, { p2 = it }, "b")
+                    }
+                    GeoShape.TRAPEZOID -> {
+                        NumberInputField(p1, { p1 = it }, "a")
+                        NumberInputField(p2, { p2 = it }, "b")
+                        NumberInputField(p3, { p3 = it }, "h")
+                    }
+                    GeoShape.POLYGON -> {
+                        NumberInputField(p1, { p1 = it }, "n (3..100)")
+                        NumberInputField(p2, { p2 = it }, "a")
+                    }
+                    GeoShape.CYLINDER, GeoShape.CONE -> {
+                        NumberInputField(p1, { p1 = it }, "r")
+                        NumberInputField(p2, { p2 = it }, "h")
+                    }
+                    GeoShape.BOX -> {
+                        NumberInputField(p1, { p1 = it }, "a")
+                        NumberInputField(p2, { p2 = it }, "b")
+                        NumberInputField(p3, { p3 = it }, "c")
+                    }
+                    GeoShape.PYRAMID -> {
+                        NumberInputField(p1, { p1 = it }, "a")
+                        NumberInputField(p2, { p2 = it }, "h")
+                    }
+                }
+            }
+
             if (out.errorRes != null) {
-                item {
-                    Text(
-                        text = stringResource(out.errorRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
-            }
-
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MetricTile(
-                        label = stringResource(out.secondaryLabelRes),
-                        value = out.secondaryValue?.let(fmt) ?: "—",
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (!out.extraInfo.isNullOrBlank()) {
-                        MetricTile(
-                            label = stringResource(R.string.geo_angles_info),
-                            value = out.extraInfo,
-                            modifier = Modifier.weight(1.3f),
-                        )
-                    }
-                }
-            }
-
-            item {
-                ParametricShapeCanvas(shape = shape, a = a, b = b, c = c, valid = out.errorRes == null, fmt = fmt)
-            }
-
-            item {
-                ToolCard {
-                    when (shape) {
-                        GeoShape.TRIANGLE -> {
-                            NumberInputField(p1, { p1 = it }, "a")
-                            NumberInputField(p2, { p2 = it }, "b")
-                            NumberInputField(p3, { p3 = it }, "c")
-                        }
-                        GeoShape.RIGHT_TRIANGLE -> {
-                            NumberInputField(p1, { p1 = it }, "a")
-                            NumberInputField(p2, { p2 = it }, "b")
-                        }
-                        GeoShape.CIRCLE, GeoShape.SPHERE -> {
-                            NumberInputField(p1, { p1 = it }, "r")
-                        }
-                        GeoShape.SECTOR -> {
-                            NumberInputField(p1, { p1 = it }, "r")
-                            NumberInputField(p2, { p2 = it }, "α (°)")
-                        }
-                        GeoShape.RECTANGLE -> {
-                            NumberInputField(p1, { p1 = it }, "a")
-                            NumberInputField(p2, { p2 = it }, "b")
-                        }
-                        GeoShape.TRAPEZOID -> {
-                            NumberInputField(p1, { p1 = it }, "a (top)")
-                            NumberInputField(p2, { p2 = it }, "b (bottom)")
-                            NumberInputField(p3, { p3 = it }, "h")
-                        }
-                        GeoShape.POLYGON -> {
-                            NumberInputField(p1, { p1 = it }, "n (3..100)")
-                            NumberInputField(p2, { p2 = it }, "a")
-                        }
-                        GeoShape.CYLINDER, GeoShape.CONE -> {
-                            NumberInputField(p1, { p1 = it }, "r")
-                            NumberInputField(p2, { p2 = it }, "h")
-                        }
-                        GeoShape.BOX -> {
-                            NumberInputField(p1, { p1 = it }, "a")
-                            NumberInputField(p2, { p2 = it }, "b")
-                            NumberInputField(p3, { p3 = it }, "c")
-                        }
-                        GeoShape.PYRAMID -> {
-                            NumberInputField(p1, { p1 = it }, "a")
-                            NumberInputField(p2, { p2 = it }, "h")
-                        }
-                    }
-                }
+                Text(
+                    text = stringResource(out.errorRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
         }
     }
 }
 
 private fun isPosFinite(v: Double): Boolean = v.isFinite() && v > 0.0 && v <= 1e9
+
+private fun classifyTriangle(a: Double, b: Double, c: Double, angA: Double, angB: Double, angC: Double): TriangleInfo {
+    val epsSide = 1e-4 * maxOf(a, b, c)
+    val eqAB = abs(a - b) <= epsSide
+    val eqBC = abs(b - c) <= epsSide
+    val eqAC = abs(a - c) <= epsSide
+    val isEquilateral = eqAB && eqBC
+    val isIsosceles = eqAB || eqBC || eqAC
+    val rightVertex = when {
+        abs(angA - 90.0) <= 0.1 -> 'A'
+        abs(angB - 90.0) <= 0.1 -> 'B'
+        abs(angC - 90.0) <= 0.1 -> 'C'
+        else -> null
+    }
+    val isObtuse = angA > 90.1 || angB > 90.1 || angC > 90.1
+
+    val typeRes = when {
+        isEquilateral -> R.string.geo_tri_equilateral
+        rightVertex != null && isIsosceles -> R.string.geo_tri_right_isosceles
+        rightVertex != null -> R.string.geo_tri_right
+        isIsosceles && isObtuse -> R.string.geo_tri_obtuse_isosceles
+        isIsosceles -> R.string.geo_tri_isosceles
+        isObtuse -> R.string.geo_tri_obtuse
+        else -> R.string.geo_tri_acute
+    }
+    return TriangleInfo(typeRes, angA, angB, angC, rightVertex, eqAB, eqBC, eqAC)
+}
 
 private fun computeShape(
     shape: GeoShape,
@@ -253,28 +307,15 @@ private fun computeShape(
                     val angA = Math.toDegrees(acos(((b * b + c * c - a * a) / (2 * b * c)).coerceIn(-1.0, 1.0)))
                     val angB = Math.toDegrees(acos(((a * a + c * c - b * b) / (2 * a * c)).coerceIn(-1.0, 1.0)))
                     val angC = (180.0 - angA - angB).coerceAtLeast(0.0)
+                    val tri = classifyTriangle(a, b, c, angA, angB, angC)
                     GeoOutput(
                         R.string.geo_area, area,
                         R.string.geo_perimeter, a + b + c,
                         "S = √(s(s−a)(s−b)(s−c))",
                         extraInfo = "${fmt(angA)}° / ${fmt(angB)}° / ${fmt(angC)}°",
+                        triangleInfo = tri,
                     )
                 }
-            }
-        }
-        GeoShape.RIGHT_TRIANGLE -> {
-            if (!isPosFinite(a) || !isPosFinite(b)) {
-                GeoOutput(R.string.geo_area, null, R.string.geo_hypotenuse, null, "S = ab/2, c = √(a² + b²)", R.string.geo_err_positive)
-            } else {
-                val hyp = sqrt(a * a + b * b)
-                val alpha = Math.toDegrees(atan2(a, b))
-                val beta = 90.0 - alpha
-                GeoOutput(
-                    R.string.geo_area, 0.5 * a * b,
-                    R.string.geo_hypotenuse, hyp,
-                    "S = ab/2, c = √(a² + b²)",
-                    extraInfo = "${fmt(alpha)}° / ${fmt(beta)}° / 90°",
-                )
             }
         }
         GeoShape.CIRCLE -> {
@@ -350,6 +391,7 @@ private fun ParametricShapeCanvas(
     b: Double,
     c: Double,
     valid: Boolean,
+    triangleInfo: TriangleInfo?,
     fmt: (Double) -> String,
 ) {
     val measurer = rememberTextMeasurer()
@@ -378,7 +420,8 @@ private fun ParametricShapeCanvas(
 
             when (shape) {
                 GeoShape.TRIANGLE -> {
-                    // Place side c horizontally from (0,0) to (c,0), vertex C via law of cosines
+                    // Place side c horizontally from pA=(0,0) to pB=(c,0); vertex pC opposite c via law of cosines
+                    // Opposite sides: a = BC, b = AC, c = AB
                     val xC = (b * b + c * c - a * a) / (2.0 * c)
                     val yC = sqrt((b * b - xC * xC).coerceAtLeast(0.0))
                     val minX = minOf(0.0, c, xC)
@@ -396,25 +439,43 @@ private fun ParametricShapeCanvas(
                     val path = Path().apply { moveTo(pA.x, pA.y); lineTo(pB.x, pB.y); lineTo(pC.x, pC.y); close() }
                     drawPath(path, fillColor)
                     drawPath(path, strokeColor, style = stroke)
-                    drawTag(measurer, "c=${fmt(c)}", Offset((pA.x + pB.x) / 2f, pA.y + 12f), labelStyle)
-                    drawTag(measurer, "b=${fmt(b)}", Offset((pA.x + pC.x) / 2f - 18f, (pA.y + pC.y) / 2f - 8f), labelStyle)
-                    drawTag(measurer, "a=${fmt(a)}", Offset((pB.x + pC.x) / 2f + 18f, (pB.y + pC.y) / 2f - 8f), labelStyle)
-                }
-                GeoShape.RIGHT_TRIANGLE -> {
-                    val s = minOf(availW / b, availH / a)
-                    val rw = (b * s).toFloat()
-                    val rh = (a * s).toFloat()
-                    val bl = Offset(cx - rw / 2f, cy + rh / 2f)
-                    val br = Offset(cx + rw / 2f, cy + rh / 2f)
-                    val tl = Offset(cx - rw / 2f, cy - rh / 2f)
-                    val path = Path().apply { moveTo(tl.x, tl.y); lineTo(bl.x, bl.y); lineTo(br.x, br.y); close() }
-                    drawPath(path, fillColor)
-                    drawPath(path, strokeColor, style = stroke)
-                    val sq = minOf(14.dp.toPx(), rw * 0.25f, rh * 0.25f)
-                    drawRect(accent, Offset(bl.x, bl.y - sq), Size(sq, sq), style = Stroke(2.dp.toPx()))
-                    drawTag(measurer, "a=${fmt(a)}", Offset(bl.x - 24f, cy), labelStyle)
-                    drawTag(measurer, "b=${fmt(b)}", Offset(cx, bl.y + 14f), labelStyle)
-                    drawTag(measurer, "c=${fmt(sqrt(a * a + b * b))}", Offset(cx + 20f, cy - 12f), labelStyle)
+
+                    // Draw exact 90° right-angle square marker at whichever vertex is 90°
+                    triangleInfo?.rightVertex?.let { rv ->
+                        val (v, n1, n2) = when (rv) {
+                            'A' -> Triple(pA, pB, pC) // angle opposite a (BC) is at vertex A
+                            'B' -> Triple(pB, pA, pC) // angle opposite b (AC) is at vertex B
+                            else -> Triple(pC, pA, pB) // angle opposite c (AB) is at vertex C
+                        }
+                        drawRightAngleMarker(v, n1, n2, 13.dp.toPx(), accent)
+                    }
+
+                    // Draw equality tick marks on matching sides for isosceles/equilateral triangles
+                    triangleInfo?.let { info ->
+                        when {
+                            info.eqAB && info.eqBC -> {
+                                drawSideTick(pB, pC, accent)
+                                drawSideTick(pA, pC, accent)
+                                drawSideTick(pA, pB, accent)
+                            }
+                            info.eqAB -> {
+                                drawSideTick(pB, pC, accent)
+                                drawSideTick(pA, pC, accent)
+                            }
+                            info.eqBC -> {
+                                drawSideTick(pA, pC, accent)
+                                drawSideTick(pA, pB, accent)
+                            }
+                            info.eqAC -> {
+                                drawSideTick(pB, pC, accent)
+                                drawSideTick(pA, pB, accent)
+                            }
+                        }
+                    }
+
+                    drawTag(measurer, "c=${fmt(c)}", Offset((pA.x + pB.x) / 2f, pA.y + 14f), labelStyle)
+                    drawTag(measurer, "b=${fmt(b)}", Offset((pA.x + pC.x) / 2f - 20f, (pA.y + pC.y) / 2f - 8f), labelStyle)
+                    drawTag(measurer, "a=${fmt(a)}", Offset((pB.x + pC.x) / 2f + 20f, (pB.y + pC.y) / 2f - 8f), labelStyle)
                 }
                 GeoShape.CIRCLE -> {
                     val r = minOf(availW, availH) / 2f
@@ -561,6 +622,28 @@ private fun ParametricShapeCanvas(
             }
         }
     }
+}
+
+private fun DrawScope.drawRightAngleMarker(vertex: Offset, p1: Offset, p2: Offset, sizePx: Float, color: androidx.compose.ui.graphics.Color) {
+    val l1 = hypot(p1.x - vertex.x, p1.y - vertex.y).coerceAtLeast(1f)
+    val l2 = hypot(p2.x - vertex.x, p2.y - vertex.y).coerceAtLeast(1f)
+    val d = minOf(sizePx, l1 * 0.28f, l2 * 0.28f)
+    val u1 = Offset((p1.x - vertex.x) / l1 * d, (p1.y - vertex.y) / l1 * d)
+    val u2 = Offset((p2.x - vertex.x) / l2 * d, (p2.y - vertex.y) / l2 * d)
+    val c1 = vertex + u1
+    val corner = vertex + u1 + u2
+    val c2 = vertex + u2
+    drawLine(color, c1, corner, strokeWidth = 2.dp.toPx())
+    drawLine(color, corner, c2, strokeWidth = 2.dp.toPx())
+}
+
+private fun DrawScope.drawSideTick(p1: Offset, p2: Offset, color: androidx.compose.ui.graphics.Color) {
+    val mx = (p1.x + p2.x) * 0.5f
+    val my = (p1.y + p2.y) * 0.5f
+    val len = hypot(p2.x - p1.x, p2.y - p1.y).coerceAtLeast(1f)
+    val nx = -(p2.y - p1.y) / len * 6.dp.toPx()
+    val ny = (p2.x - p1.x) / len * 6.dp.toPx()
+    drawLine(color, Offset(mx - nx, my - ny), Offset(mx + nx, my + ny), strokeWidth = 2.dp.toPx())
 }
 
 private fun DrawScope.drawTag(measurer: TextMeasurer, text: String, center: Offset, style: TextStyle) {

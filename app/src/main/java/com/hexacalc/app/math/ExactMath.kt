@@ -351,7 +351,7 @@ object ExactMathEvaluator {
                 "sin" -> exactTrig("sin", parseArg() ?: return null)
                 "cos" -> exactTrig("cos", parseArg() ?: return null)
                 "tan", "tg" -> exactTrig("tan", parseArg() ?: return null)
-                "ctg" -> exactTrig("tan", parseArg() ?: return null)?.let { ExactValue.ONE.divideBy(it) }
+                "cot", "ctg" -> exactTrig("tan", parseArg() ?: return null)?.let { ExactValue.ONE.divideBy(it) }
                 "ans" -> ansExact
                 "log", "log10" -> null
                 else -> null

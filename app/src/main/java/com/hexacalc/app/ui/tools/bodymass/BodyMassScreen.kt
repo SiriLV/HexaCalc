@@ -2,15 +2,17 @@ package com.hexacalc.app.ui.tools.bodymass
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -75,78 +77,74 @@ fun BodyMassScreen(settings: AppSettings, onBack: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = { HexaTopBar(stringResource(R.string.tool_bodymass), onBack = onBack) },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                HeroResultCard(
-                    label = stringResource(R.string.bmi_index),
-                    value = summary?.let { fmt1(it.bmi) } ?: "—",
-                    subtitle = categoryRes?.let { stringResource(it) },
-                )
-            }
+            HeroResultCard(
+                label = stringResource(R.string.bmi_index),
+                value = summary?.let { fmt1(it.bmi) } ?: "—",
+                subtitle = categoryRes?.let { stringResource(it) },
+            )
 
             if (summary != null) {
-                item { BmiGaugeCard(summary.bmi) }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricTile(
-                            label = stringResource(R.string.bmi_healthy_range),
-                            value = "${fmt1(summary.healthyMinKg)}–${fmt1(summary.healthyMaxKg)} kg",
-                            modifier = Modifier.weight(1f),
-                        )
-                        MetricTile(
-                            label = stringResource(R.string.bmi_bmr),
-                            value = "${fmt0(summary.bmr)} kcal",
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                BmiGaugeCard(summary.bmi)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricTile(
+                        label = stringResource(R.string.bmi_healthy_range),
+                        value = "${fmt1(summary.healthyMinKg)}–${fmt1(summary.healthyMaxKg)} kg",
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricTile(
+                        label = stringResource(R.string.bmi_bmr),
+                        value = "${fmt0(summary.bmr)} kcal",
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricTile(stringResource(R.string.bmi_loss), "${fmt0((summary.tdee - 450).coerceAtLeast(0.0))} kcal", Modifier.weight(1f))
-                        MetricTile(stringResource(R.string.bmi_maintain), "${fmt0(summary.tdee)} kcal", Modifier.weight(1f))
-                        MetricTile(stringResource(R.string.bmi_gain), "${fmt0(summary.tdee + 350)} kcal", Modifier.weight(1f))
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricTile(stringResource(R.string.bmi_loss), "${fmt0((summary.tdee - 450).coerceAtLeast(0.0))} kcal", Modifier.weight(1f))
+                    MetricTile(stringResource(R.string.bmi_maintain), "${fmt0(summary.tdee)} kcal", Modifier.weight(1f))
+                    MetricTile(stringResource(R.string.bmi_gain), "${fmt0(summary.tdee + 350)} kcal", Modifier.weight(1f))
                 }
             }
 
-            item {
-                ToolCard {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = sex == Sex.MALE,
-                            onClick = { sex = Sex.MALE },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2),
-                        ) { Text(stringResource(R.string.bmi_male)) }
-                        SegmentedButton(
-                            selected = sex == Sex.FEMALE,
-                            onClick = { sex = Sex.FEMALE },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2),
-                        ) { Text(stringResource(R.string.bmi_female)) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberInputField(weightText, { weightText = it }, stringResource(R.string.bmi_weight), Modifier.weight(1f), suffix = "kg")
-                        NumberInputField(heightText, { heightText = it }, stringResource(R.string.bmi_height), Modifier.weight(1f), suffix = "cm")
-                    }
-                    NumberInputField(ageText, { ageText = it }, stringResource(R.string.bmi_age))
-                    Text(stringResource(R.string.bmi_activity), style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            ActivityLevel.SEDENTARY to R.string.bmi_act_sedentary,
-                            ActivityLevel.LIGHT to R.string.bmi_act_light,
-                            ActivityLevel.MODERATE to R.string.bmi_act_moderate,
-                            ActivityLevel.ACTIVE to R.string.bmi_act_active,
-                            ActivityLevel.EXTRA to R.string.bmi_act_extra,
-                        ).forEach { (lvl, resId) ->
-                            FilterChip(
-                                selected = activity == lvl,
-                                onClick = { activity = lvl },
-                                label = { Text(stringResource(resId)) },
-                            )
-                        }
+            ToolCard {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = sex == Sex.MALE,
+                        onClick = { sex = Sex.MALE },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                    ) { Text(stringResource(R.string.bmi_male)) }
+                    SegmentedButton(
+                        selected = sex == Sex.FEMALE,
+                        onClick = { sex = Sex.FEMALE },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                    ) { Text(stringResource(R.string.bmi_female)) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NumberInputField(weightText, { weightText = it }, stringResource(R.string.bmi_weight), Modifier.weight(1f), suffix = "kg")
+                    NumberInputField(heightText, { heightText = it }, stringResource(R.string.bmi_height), Modifier.weight(1f), suffix = "cm")
+                }
+                NumberInputField(ageText, { ageText = it }, stringResource(R.string.bmi_age))
+                Text(stringResource(R.string.bmi_activity), style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        ActivityLevel.SEDENTARY to R.string.bmi_act_sedentary,
+                        ActivityLevel.LIGHT to R.string.bmi_act_light,
+                        ActivityLevel.MODERATE to R.string.bmi_act_moderate,
+                        ActivityLevel.ACTIVE to R.string.bmi_act_active,
+                        ActivityLevel.EXTRA to R.string.bmi_act_extra,
+                    ).forEach { (lvl, resId) ->
+                        FilterChip(
+                            selected = activity == lvl,
+                            onClick = { activity = lvl },
+                            label = { Text(stringResource(resId)) },
+                        )
                     }
                 }
             }

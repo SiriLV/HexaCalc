@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,6 +69,7 @@ import com.hexacalc.app.ui.common.rememberGrowthProgress
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class ElementsView { TABLE, LIST }
@@ -74,16 +80,19 @@ fun ElementsScreen(onBack: () -> Unit) {
     var viewMode by remember { mutableStateOf(ElementsView.TABLE) }
     var query by remember { mutableStateOf("") }
     var selectedFamily by remember { mutableStateOf<ElementFamily?>(null) }
-    var selected by remember { mutableStateOf(PERIODIC_ELEMENTS[5]) } // Carbon
+    var selected by remember { mutableStateOf(PERIODIC_ELEMENTS[0]) } // Hydrogen
 
     val q = query.trim().lowercase()
-    fun matches(el: ElementInfo): Boolean =
-        (selectedFamily == null || el.family == selectedFamily) &&
+    fun matches(el: ElementInfo): Boolean {
+        val latin = ELEMENT_DETAILS[el.number]?.latinName?.lowercase().orEmpty()
+        return (selectedFamily == null || el.family == selectedFamily) &&
             (q.isEmpty() ||
                 el.symbol.lowercase().contains(q) ||
                 el.nameEn.lowercase().contains(q) ||
                 el.nameRu.lowercase().contains(q) ||
+                latin.contains(q) ||
                 el.number.toString() == q)
+    }
 
     val filteredList = remember(q, selectedFamily) { PERIODIC_ELEMENTS.filter(::matches) }
 
@@ -239,7 +248,6 @@ private fun PeriodicTableGrid(
     ToolCard {
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                // Group numbers header
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     for (g in 1..18) {
                         Box(Modifier.width(cellW), contentAlignment = Alignment.Center) {
@@ -247,7 +255,6 @@ private fun PeriodicTableGrid(
                         }
                     }
                 }
-                // Periods 1..7
                 for (p in 1..7) {
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                         for (g in 1..18) {
@@ -267,14 +274,12 @@ private fun PeriodicTableGrid(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                // Lanthanides row (57..71) aligned under groups 3..17
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Spacer(Modifier.width(cellW * 2 + gap))
                     lanthanides.forEach { el ->
                         TableCell(el, el.number == selected.number, matches(el), isRu, cellW, cellH) { onSelect(el) }
                     }
                 }
-                // Actinides row (89..103) aligned under groups 3..17
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Spacer(Modifier.width(cellW * 2 + gap))
                     actinides.forEach { el ->
@@ -337,12 +342,24 @@ private fun TableCell(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ElementDetailCard(el: ElementInfo, isRu: Boolean) {
     val name = if (isRu) el.nameRu else el.nameEn
     val phase = if (isRu) el.phaseRu else el.phaseEn
+    val details = remember(el.number) { ELEMENT_DETAILS[el.number] }
+    val configStr = remember(el.number) { formatElectronConfig(el.number) }
+    val valenceSubshells = remember(el.number) { valenceSubshellsForDiagram(el.number) }
+    val roundedMass = el.mass.roundToInt()
+    val neutrons = (roundedMass - el.number).coerceAtLeast(0)
+    val blockChar = elementBlock(el)
+    val familyName = stringResource(el.family.labelRes)
+    val isGas = el.phaseEn == "Gas"
+    val densUnit = stringResource(if (isGas) R.string.el_unit_gl else R.string.el_unit_gcm3)
+    val massText = if (isRu) el.mass.toString().replace('.', ',') else el.mass.toString()
 
     ToolCard(title = "${el.number} · ${el.symbol} — $name") {
+        // Bohr atom + quick summary metrics
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -352,20 +369,179 @@ private fun ElementDetailCard(el: ElementInfo, isRu: Boolean) {
                 shells = el.shells,
                 accentColor = el.family.color,
                 symbol = el.symbol,
-                modifier = Modifier.weight(1f).height(160.dp),
+                modifier = Modifier.weight(1f).height(152.dp),
                 key = el.number,
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                MetricTile(stringResource(R.string.el_mass), "${el.mass} u", Modifier.fillMaxWidth())
+                MetricTile(stringResource(R.string.el_mass), "$massText u", Modifier.fillMaxWidth())
                 MetricTile(stringResource(R.string.el_phase), phase, Modifier.fillMaxWidth())
                 MetricTile(stringResource(R.string.el_group_period), "${el.group} / ${el.period}", Modifier.fillMaxWidth())
             }
         }
+
+        if (details != null) {
+            // 1. Passport section
+            SectionHeader(stringResource(R.string.el_sec_passport), el.family.color)
+            PassportRow(stringResource(R.string.el_atomic_number), "${el.number} (${el.number} p⁺, ${el.number} e⁻)")
+            PassportRow(stringResource(R.string.el_latin_name), details.latinName)
+            PassportRow(
+                stringResource(R.string.el_mass),
+                "$massText (${stringResource(R.string.el_rounded_fmt, roundedMass)})",
+            )
+            PassportRow(
+                stringResource(R.string.el_position),
+                "${stringResource(R.string.el_period_fmt, el.period)}, ${romanGroupLabel(el, isRu)}",
+            )
+            PassportRow(
+                stringResource(R.string.el_family_block),
+                "$familyName (${stringResource(R.string.el_block_fmt, blockChar.toString())})",
+            )
+
+            // 2. Atomic Structure section
+            SectionHeader(stringResource(R.string.el_sec_atom), el.family.color)
+            PassportRow(stringResource(R.string.el_nucleus), stringResource(R.string.el_nucleus_fmt, el.number, neutrons))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.el_config),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = configStr,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            PassportRow(stringResource(R.string.el_shells), "${el.shells.joinToString(" · ")} e⁻")
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.el_orbitals),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    valenceSubshells.forEach { sub ->
+                        OrbitalBoxGroup(sub, el.family.color)
+                    }
+                }
+            }
+            PassportRow(stringResource(R.string.el_valence), details.valence)
+            PassportRow(stringResource(R.string.el_oxidation), details.oxidationStates)
+            PassportRow(
+                stringResource(R.string.el_electroneg),
+                details.electronegativity?.let { v ->
+                    val s = String.format(Locale.US, "%.2f", v)
+                    if (isRu) s.replace('.', ',') else s
+                } ?: "—",
+            )
+
+            // 3. Physical Properties section
+            SectionHeader(stringResource(R.string.el_sec_physical), el.family.color)
+            PassportRow(stringResource(R.string.el_phase), phase)
+            PassportRow(stringResource(R.string.el_appearance), if (isRu) details.appearanceRu else details.appearanceEn)
+            PassportRow(
+                stringResource(R.string.el_density),
+                details.densityValue?.let { valStr ->
+                    val locVal = if (isRu) valStr.replace('.', ',') else valStr
+                    "$locVal $densUnit"
+                } ?: "—",
+            )
+            PassportRow(
+                stringResource(R.string.el_melting),
+                details.meltingC?.let { "${if (isRu) it.replace('.', ',') else it} °C" } ?: "—",
+            )
+            PassportRow(
+                stringResource(R.string.el_boiling),
+                details.boilingC?.let { "${if (isRu) it.replace('.', ',') else it} °C" } ?: "—",
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, accent: Color) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        HorizontalDivider(color = accent.copy(alpha = 0.25f))
         Text(
-            text = "${stringResource(R.string.el_shells)}: ${el.shells.joinToString(" · ")}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = accent,
         )
+    }
+}
+
+@Composable
+private fun PassportRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.46f).padding(end = 8.dp),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(0.54f),
+        )
+    }
+}
+
+@Composable
+private fun OrbitalBoxGroup(subshell: Subshell, accent: Color) {
+    val boxes = remember(subshell) { hundBoxes(subshell) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            text = subshell.label,
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(end = 2.dp),
+        )
+        boxes.forEach { count ->
+            Box(
+                modifier = Modifier
+                    .size(width = 22.dp, height = 22.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (count > 0) accent.copy(alpha = 0.14f) else Color.Transparent)
+                    .border(1.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(4.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val arrows = when (count) {
+                    2 -> "↑↓"
+                    1 -> "↑"
+                    else -> ""
+                }
+                Text(
+                    text = arrows,
+                    fontSize = 11.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                )
+            }
+        }
     }
 }
 

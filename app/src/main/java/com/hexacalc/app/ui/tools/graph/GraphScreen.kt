@@ -393,10 +393,12 @@ fun GraphScreen(settings: AppSettings, onBack: () -> Unit) {
                 }
                 item {
                     ToolCard(title = stringResource(R.string.graph_functions)) {
+                        val valid3d = remember(expr3d) { MathEngine.compile(expr3d) != null }
                         OutlinedTextField(
                             value = expr3d,
                             onValueChange = { expr3d = it },
                             label = { Text("z = f(x, y)") },
+                            isError = expr3d.isNotBlank() && !valid3d,
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),

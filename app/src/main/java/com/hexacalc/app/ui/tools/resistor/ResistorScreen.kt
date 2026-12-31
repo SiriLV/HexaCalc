@@ -199,16 +199,20 @@ private fun ResistorBodyCanvas(bands: List<ResistorBandColor>, isPrecision: Bool
         }
         drawRoundRect(bodyBrush, Offset(bodyLeft, bodyTop), Size(bodyW, bodyH), CornerRadius(bodyH * 0.45f, bodyH * 0.45f))
 
-        // Colored axial bands
+        // Colored axial bands with realistic visual gap before tolerance/TCR group
         val bandW = (bodyW * 0.068f).coerceAtLeast(10f)
         val n = bands.size
-        val startX = bodyLeft + bodyW * 0.13f
-        val endX = bodyLeft + bodyW * 0.87f - bandW
+        val startX = bodyLeft + bodyW * 0.12f
+        val endX = bodyLeft + bodyW * 0.88f - bandW
         val step = if (n > 1) (endX - startX) / (n - 1) else 0f
         bands.forEachIndexed { i, b ->
             val bx = startX + i * step
-            val isTolOffset = (n == 4 && i == 3) || (n >= 5 && i == 4)
-            val adjX = if (isTolOffset) bx + 4f else bx
+            val adjX = when {
+                n == 4 && i == 3 -> bx + 6f
+                n == 5 && i == 4 -> bx + 6f
+                n == 6 && i >= 4 -> bx + 6f
+                else -> bx
+            }
             drawRect(b.color, Offset(adjX, bodyTop + 1f), Size(bandW, bodyH - 2f))
             // Glossy highlight strip
             drawRect(Color.White.copy(alpha = 0.24f), Offset(adjX, bodyTop + bodyH * 0.14f), Size(bandW, bodyH * 0.14f))

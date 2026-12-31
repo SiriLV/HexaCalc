@@ -180,7 +180,9 @@ internal object MathFunctions {
             }
             "log2" -> {
                 if (d <= 0.0) throw MathEvalException(MathError.DOMAIN)
-                toDecimal(ln(d) / ln(2.0))
+                val raw = ln(d) / ln(2.0)
+                val rounded = round(raw)
+                toDecimal(if (abs(raw - rounded) < 1e-12) rounded else raw)
             }
             "exp" -> toDecimal(exp(d))
             "sqrt" -> sqrtBd(x)

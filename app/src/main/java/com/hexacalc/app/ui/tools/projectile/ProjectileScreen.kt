@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -151,6 +152,10 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
     val xLo = worldMinX - xPad
     val xHi = worldMaxX + xPad
     val worldMaxY = maxOf(vacuumResult.maxHeight, simResult.maxHeight, height0, 5.0) * 1.18
+    val curXLo by rememberUpdatedState(xLo)
+    val curXHi by rememberUpdatedState(xHi)
+    val curH0 by rememberUpdatedState(height0)
+    val curMaxY by rememberUpdatedState(worldMaxY)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -171,15 +176,15 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
                         .pointerInput(Unit) {
                             detectDragGestures { change, _ ->
                                 change.consume()
-                                // Full 360° angle vector drag from center of origin launch point
+                                // Full 360° angle vector drag from current origin launch point
                                 val padL = 28f
                                 val padR = 28f
                                 val padT = 24f
                                 val padB = 34f
                                 val plotW = size.width - padL - padR
                                 val plotH = size.height - padT - padB
-                                val ox = (padL + (0.0 - xLo) / (xHi - xLo) * plotW).toFloat()
-                                val oy = (size.height - padB - height0 / worldMaxY * plotH).toFloat()
+                                val ox = (padL + (0.0 - curXLo) / (curXHi - curXLo).coerceAtLeast(1.0) * plotW).toFloat()
+                                val oy = (size.height - padB - curH0 / curMaxY.coerceAtLeast(1.0) * plotH).toFloat()
                                 val dx = change.position.x - ox
                                 val dy = oy - change.position.y
                                 val deg = ((Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) % 360.0) + 360.0) % 360.0
@@ -214,7 +219,7 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
                         val wy = 24f
                         val dir = if (wind > 0) 1f else -1f
                         drawLine(Color(0xFF00BFA5), Offset(wx - dir * 18f, wy), Offset(wx + dir * 18f, wy), strokeWidth = 3f)
-                        drawText(measurer.measure("wind ${fmt(wind)}", labelStyle), topLeft = Offset(wx - 24f, wy + 6f))
+                        drawText(measurer.measure("wind ${fmt(wind)} m/s", labelStyle), topLeft = Offset(wx - 34f, wy + 6f))
                     }
 
                     // Vacuum reference

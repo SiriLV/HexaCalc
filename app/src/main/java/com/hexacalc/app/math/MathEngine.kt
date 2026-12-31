@@ -495,7 +495,10 @@ object MathEngine {
                             val base = first.toDouble()
                             val value = second.toDouble()
                             if (base <= 0.0 || base == 1.0 || value <= 0.0) throw MathEvalException(MathError.DOMAIN)
-                            MathFunctions.toDecimal(kotlin.math.ln(value) / kotlin.math.ln(base))
+                            val rawLog = kotlin.math.ln(value) / kotlin.math.ln(base)
+                            val roundedLog = kotlin.math.round(rawLog)
+                            val cleanLog = if (kotlin.math.abs(rawLog - roundedLog) < 1e-12) roundedLog else rawLog
+                            MathFunctions.toDecimal(cleanLog)
                         } else {
                             if (peek() == Token.RParen) consume()
                             MathFunctions.applyUnary("log10", first, angleMode)

@@ -82,6 +82,13 @@
     <string name="date_weeks">Недели</string>
     <string name="date_ymd">%1$d г. · %2$d мес. · %3$d дн.</string>
 
+    <string name="el_appearance">Цвет, запах, вид</string>
+    <string name="el_atomic_number">Порядковый номер (Z)</string>
+    <string name="el_block_fmt">%1$s-элемент</string>
+    <string name="el_boiling">Т. кипения</string>
+    <string name="el_config">Электронная формула</string>
+    <string name="el_density">Плотность</string>
+    <string name="el_electroneg">Электроотрицательность (Полинг)</string>
     <string name="el_fam_actinide">Актиноиды</string>
     <string name="el_fam_alkali">Щелочные</string>
     <string name="el_fam_alkaline">Щёлочнозем.</string>
@@ -92,11 +99,27 @@
     <string name="el_fam_nonmetal">Неметаллы</string>
     <string name="el_fam_post">Постпереход.</string>
     <string name="el_fam_transition">Переходные</string>
+    <string name="el_family_block">Семейство / вид</string>
     <string name="el_group_period">Группа / Период</string>
+    <string name="el_latin_name">Латинское название</string>
     <string name="el_mass">Атомная масса</string>
+    <string name="el_melting">Т. плавления</string>
+    <string name="el_nucleus">Состав ядра</string>
+    <string name="el_nucleus_fmt">%1$d прот. (p⁺), %2$d нейтр. (n⁰)</string>
+    <string name="el_orbitals">Электронно-графическая схема</string>
+    <string name="el_oxidation">Степени окисления</string>
+    <string name="el_period_fmt">%1$d-й период</string>
     <string name="el_phase">Состояние</string>
-    <string name="el_search">Поиск по имени, символу или номеру…</string>
+    <string name="el_position">Положение в таблице</string>
+    <string name="el_rounded_fmt">округл. %1$d</string>
+    <string name="el_search">Поиск по имени, латинице, символу или Z…</string>
+    <string name="el_sec_atom">2. Строение атома</string>
+    <string name="el_sec_passport">1. Паспорт элемента</string>
+    <string name="el_sec_physical">3. Физические свойства</string>
     <string name="el_shells">Электронные оболочки</string>
+    <string name="el_unit_gcm3">г/см³</string>
+    <string name="el_unit_gl">г/л</string>
+    <string name="el_valence">Валентность</string>
     <string name="el_view_list">Список</string>
     <string name="el_view_table">Таблица</string>
 

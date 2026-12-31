@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.hexacalc.app.ui.calculator
 
@@ -24,10 +24,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,7 +41,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -78,24 +80,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hexacalc.app.R
@@ -104,6 +103,7 @@ import com.hexacalc.app.data.HexaCalcRepository
 import com.hexacalc.app.data.HistoryEntry
 import com.hexacalc.app.math.AngleMode
 import com.hexacalc.app.math.ExactMathEvaluator
+import com.hexacalc.app.math.MathDoc
 import com.hexacalc.app.math.MathEngine
 import com.hexacalc.app.math.MathError
 import com.hexacalc.app.math.MathResult
@@ -111,9 +111,13 @@ import java.math.BigDecimal
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val MathDocSaver = Saver<MathDoc, String>(
+    save = { it.encodeState() },
+    restore = { MathDoc.decodeState(it) },
+)
 
 @Composable
 fun CalculatorScreen(
@@ -127,16 +131,15 @@ fun CalculatorScreen(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 
-    var exprField by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue("", TextRange(0)))
-    }
+    var doc by rememberSaveable(stateSaver = MathDocSaver) { mutableStateOf(MathDoc.EMPTY) }
     var showSci by rememberSaveable { mutableStateOf(false) }
     var invMode by rememberSaveable { mutableStateOf(false) }
     var showHistorySheet by rememberSaveable { mutableStateOf(false) }
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
 
-    val expression = exprField.text
+    val exprString = remember(doc.root) { doc.toExpression() }
+    val displayLen = remember(doc.root) { doc.toDisplayString().length }
 
     val ansValue = remember(history) {
         history.firstOrNull()?.result
@@ -145,15 +148,16 @@ fun CalculatorScreen(
     }
 
     val liveResult = remember(
-        expression,
+        exprString,
         settings.angleMode,
         settings.precision,
         settings.decimalSeparator,
         settings.grouping,
         ansValue,
     ) {
-        MathEngine.evaluate(
-            expression = expression,
+        if (exprString == null) null
+        else MathEngine.evaluate(
+            expression = exprString,
             angleMode = settings.angleMode,
             precision = settings.precision,
             decimalSeparator = settings.decimalSeparator,
@@ -162,9 +166,9 @@ fun CalculatorScreen(
         )
     }
 
-    val exactResult = remember(expression, settings.angleMode) {
-        if (expression.isBlank()) null
-        else ExactMathEvaluator.evaluateExact(expression, settings.angleMode)
+    val exactResult = remember(exprString, settings.angleMode) {
+        if (exprString.isNullOrBlank()) null
+        else ExactMathEvaluator.evaluateExact(exprString, settings.angleMode)
     }
 
     val decLabel = settings.decimalSeparator.char.toString()
@@ -215,74 +219,28 @@ fun CalculatorScreen(
         if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    fun setFullExpression(text: String) {
-        exprField = TextFieldValue(text, TextRange(text.length))
-    }
-
-    fun insertAtCursor(token: String) {
+    fun insertAtomsFromText(raw: String) {
         tapHaptic()
-        val text = exprField.text
-        val start = exprField.selection.min.coerceIn(0, text.length)
-        val end = exprField.selection.max.coerceIn(start, text.length)
-        val next = text.substring(0, start) + token + text.substring(end)
-        val newPos = start + token.length
-        exprField = TextFieldValue(next, TextRange(newPos))
-    }
-
-    fun moveCursor(delta: Int) {
-        tapHaptic()
-        val pos = exprField.selection.end.coerceIn(0, exprField.text.length)
-        val nextPos = (pos + delta).coerceIn(0, exprField.text.length)
-        exprField = exprField.copy(selection = TextRange(nextPos))
-    }
-
-    fun appendSmartBracket() {
-        val text = exprField.text
-        val cursor = exprField.selection.min.coerceIn(0, text.length)
-        val before = text.substring(0, cursor)
-        val openCount = before.count { it == '(' }
-        val closeCount = before.count { it == ')' }
-        val last = before.lastOrNull()
-        val canClose = openCount > closeCount && last != null &&
-            (last.isDigit() || last == ')' || last == 'π' || last == 'e' || last == '%' || last == '!' || last == '²' || last == '³')
-        insertAtCursor(if (canClose) ")" else "(")
-    }
-
-    fun backspace() {
-        tapHaptic()
-        val text = exprField.text
-        if (text.isEmpty()) return
-        val start = exprField.selection.min.coerceIn(0, text.length)
-        val end = exprField.selection.max.coerceIn(start, text.length)
-        if (start != end) {
-            exprField = TextFieldValue(text.removeRange(start, end), TextRange(start))
-            return
+        var next = doc
+        val normalized = raw.replace("\u202F", "").replace('-', '−')
+        for (ch in normalized) {
+            next = next.insertAtom(ch.toString())
         }
-        if (start == 0) return
-        val before = text.substring(0, start)
-        val after = text.substring(start)
-        val funcSuffix = listOf(
-            "asinh(", "acosh(", "atanh(", "sinh(", "cosh(", "tanh(",
-            "asin(", "acos(", "atan(", "atg(", "sqrt(", "cbrt(", "log2(",
-            "sin(", "cos(", "tan(", "tg(", "log(", "abs(", "exp(",
-            "nCr(", "nPr(", "ans", "ln(", "√(",
-        ).firstOrNull { before.endsWith(it) }
-        val dropLen = funcSuffix?.length ?: 1
-        val nextBefore = before.dropLast(dropLen)
-        exprField = TextFieldValue(nextBefore + after, TextRange(nextBefore.length))
+        doc = next
     }
 
     fun commitEqual() {
-        if (expression.isBlank()) return
+        if (doc.isEmpty) return
         tapHaptic()
-        if (liveResult is MathResult.Value) {
-            val savedExpr = expression
-            val savedRes = liveResult.formatted
+        val result = liveResult
+        if (result is MathResult.Value) {
+            val savedExpr = doc.toDisplayString()
+            val savedRes = result.formatted
             scope.launch { repository.addHistory(savedExpr, savedRes) }
-            val plain = liveResult.rawPlain
+            val plain = result.rawPlain
                 .replace('.', settings.decimalSeparator.char)
                 .replace('-', '−')
-            setFullExpression(plain)
+            doc = MathDoc.fromPlainString(plain)
         }
     }
 
@@ -293,8 +251,8 @@ fun CalculatorScreen(
     }
 
     fun currentBigDecimalOrNull(): BigDecimal? {
-        if (expression.isNotBlank() && liveResult is MathResult.Value) return liveResult.numeric
-        if (expression.isBlank() && history.isNotEmpty()) return ansValue
+        if (!doc.isEmpty && liveResult is MathResult.Value) return liveResult.numeric
+        if (doc.isEmpty && history.isNotEmpty()) return ansValue
         return null
     }
 
@@ -312,375 +270,492 @@ fun CalculatorScreen(
         settings.memoryValue.replace('-', '−').replace('.', settings.decimalSeparator.char)
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onOpenHome) {
-                        Icon(Icons.Rounded.Apps, contentDescription = stringResource(R.string.cd_all_tools))
-                    }
-                },
-                title = {
-                    AnglePill(settings.angleMode) {
-                        scope.launch {
-                            repository.setAngleMode(
-                                if (settings.angleMode == AngleMode.DEG) AngleMode.RAD else AngleMode.DEG
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showHistorySheet = true }) {
-                        Icon(Icons.Rounded.History, contentDescription = stringResource(R.string.history_title))
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings_title))
-                    }
-                    Box {
-                        IconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.cd_more))
-                        }
-                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.history_export_json)) },
-                                leadingIcon = { Icon(Icons.Rounded.FileUpload, null) },
-                                enabled = history.isNotEmpty(),
-                                onClick = {
-                                    showMenu = false
-                                    exportLauncher.launch("hexacalc-history.json")
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.history_import_json)) },
-                                leadingIcon = { Icon(Icons.Rounded.Download, null) },
-                                onClick = {
-                                    showMenu = false
-                                    importLauncher.launch(arrayOf("application/json", "*/*"))
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.history_clear)) },
-                                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
-                                enabled = history.isNotEmpty(),
-                                onClick = {
-                                    showMenu = false
-                                    showClearDialog = true
-                                },
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
-        },
-    ) { padding ->
+    @Composable
+    fun actionMenu(compact: Boolean) {
+        val iconSize = if (compact) 20.dp else 24.dp
+        val btnSize = if (compact) 36.dp else 44.dp
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { showHistorySheet = true }, modifier = Modifier.size(btnSize)) {
+                Icon(Icons.Rounded.History, contentDescription = stringResource(R.string.history_title), modifier = Modifier.size(iconSize))
+            }
+            IconButton(onClick = onOpenSettings, modifier = Modifier.size(btnSize)) {
+                Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings_title), modifier = Modifier.size(iconSize))
+            }
+            Box {
+                IconButton(onClick = { showMenu = true }, modifier = Modifier.size(btnSize)) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.cd_more), modifier = Modifier.size(iconSize))
+                }
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.history_export_json)) },
+                        leadingIcon = { Icon(Icons.Rounded.FileUpload, null) },
+                        enabled = history.isNotEmpty(),
+                        onClick = {
+                            showMenu = false
+                            exportLauncher.launch("hexacalc-history.json")
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.history_import_json)) },
+                        leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                        onClick = {
+                            showMenu = false
+                            importLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.history_clear)) },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
+                        enabled = history.isNotEmpty(),
+                        onClick = {
+                            showMenu = false
+                            showClearDialog = true
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun displayCard(compact: Boolean, modifier: Modifier) {
+        val baseFont: TextUnit = when {
+            compact && displayLen > 18 -> 20.sp
+            compact && displayLen > 11 -> 24.sp
+            compact -> 28.sp
+            displayLen > 22 -> 22.sp
+            displayLen > 14 -> 28.sp
+            else -> 34.sp
+        }
         Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = modifier
+                .clip(RoundedCornerShape(if (compact) 22.dp else 28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(if (compact) 22.dp else 28.dp),
+                )
+                .padding(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 10.dp else 14.dp)
+                .animateContentSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Display surface with movable cursor + automatic textbook stacked-fraction preview
-            Column(
+            if (history.isNotEmpty()) {
+                val last = history.first()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            tapHaptic()
+                            doc = MathDoc.fromPlainString(last.expression)
+                        }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Text(
+                        text = "${last.expression} = ${last.result}",
+                        style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(1.dp))
+            }
+
+            // Single-surface interactive 2D structured math editor (no duplicate raw-string line)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                        shape = RoundedCornerShape(28.dp),
-                    )
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
-                    .animateContentSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
+                    .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.CenterEnd,
             ) {
-                if (history.isNotEmpty()) {
-                    val last = history.first()
+                Box(
+                    modifier = Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    MathEditorView(
+                        doc = doc,
+                        textColor = MaterialTheme.colorScheme.onSurface,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        cursorColor = MaterialTheme.colorScheme.tertiary,
+                        emptySlotColor = MaterialTheme.colorScheme.outline,
+                        fontSize = baseFont,
+                        onMoveCursor = { target ->
+                            tapHaptic()
+                            doc = doc.moveCursorTo(target)
+                        },
+                    )
+                }
+            }
+
+            // Exact symbolic result chip + live numeric preview
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
+            ) {
+                if (settings.livePreview && !doc.isEmpty && exactResult != null && liveResult is MathResult.Value) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { setFullExpression(last.expression) }
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.End,
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+                            .clickable { copyText(exactResult) }
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "${last.expression} = ${last.result}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            "=",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = exactResult,
+                            style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                } else {
-                    Spacer(Modifier.height(2.dp))
                 }
 
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val exprSize = when {
-                        expression.length > 22 -> 24.sp
-                        expression.length > 14 -> 30.sp
-                        else -> 38.sp
-                    }
-
-                    // Editable expression with blinking cursor & zero system keyboard popup
-                    InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
-                        BasicTextField(
-                            value = exprField,
-                            onValueChange = { updated -> exprField = updated },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = exprSize,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.End,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
-                            decorationBox = { innerTextField ->
-                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                                    if (expression.isEmpty()) {
-                                        Text(
-                                            text = "0",
-                                            fontSize = exprSize,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                        )
-                                    }
-                                    innerTextField()
-                                }
+                if (settings.livePreview && !doc.isEmpty && liveResult != null) {
+                    val res = liveResult
+                    val previewModifier = if (res is MathResult.Value) {
+                        Modifier.combinedClickable(
+                            onClick = { commitEqual() },
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                copyText(res.formatted)
                             },
-                            modifier = Modifier.fillMaxWidth(),
                         )
-                    }
+                    } else Modifier
 
-                    // Automatic textbook stacked-fraction / radical / log_b preview
-                    if (expression.isNotEmpty() && needsPrettyPreview(expression)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState(), reverseScrolling = true)
-                                .padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            PrettyMathText(
-                                expression = expression,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                                accentColor = MaterialTheme.colorScheme.primary,
-                                fontSize = 20.sp,
-                            )
-                        }
-                    }
-
-                    if (settings.livePreview && expression.isNotBlank() && exactResult != null && liveResult is MathResult.Value) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
-                                .clickable { copyText(exactResult) }
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text("=", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = exactResult,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    if (settings.livePreview && expression.isNotBlank()) {
-                        val previewModifier = if (liveResult is MathResult.Value) {
-                            Modifier.combinedClickable(
-                                onClick = { commitEqual() },
-                                onLongClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    copyText(liveResult.formatted)
-                                },
-                            )
-                        } else {
-                            Modifier
-                        }
-                        Row(
-                            modifier = previewModifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            when (liveResult) {
-                                is MathResult.Value -> {
-                                    Text("=", fontSize = 22.sp, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        text = liveResult.formatted,
-                                        fontSize = 24.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                    Row(
+                        modifier = previewModifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        when (res) {
+                            is MathResult.Value -> {
+                                Text(
+                                    "=",
+                                    fontSize = if (compact) 18.sp else 22.sp,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = res.formatted,
+                                    fontSize = if (compact) 19.sp else 24.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            is MathResult.Failure -> {
+                                val errorRes = when (res.error) {
+                                    MathError.DIVIDE_BY_ZERO -> R.string.err_divide_by_zero
+                                    MathError.OVERFLOW -> R.string.err_overflow
+                                    MathError.DOMAIN -> R.string.err_domain
+                                    MathError.SYNTAX -> R.string.err_syntax
+                                    MathError.EMPTY -> null
                                 }
-                                is MathResult.Failure -> {
-                                    val errorRes = when (liveResult.error) {
-                                        MathError.DIVIDE_BY_ZERO -> R.string.err_divide_by_zero
-                                        MathError.OVERFLOW -> R.string.err_overflow
-                                        MathError.DOMAIN -> R.string.err_domain
-                                        MathError.SYNTAX -> R.string.err_syntax
-                                        MathError.EMPTY -> null
-                                    }
-                                    if (errorRes != null) {
-                                        Text(
-                                            text = stringResource(errorRes),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
+                                if (errorRes != null) {
+                                    Text(
+                                        text = stringResource(errorRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
 
-            // Memory row + cursor arrows + Sci toggle
+    @Composable
+    fun memoryAndCursorBar(compact: Boolean) {
+        val rowH = if (compact) 30.dp else 34.dp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val hasMem = settings.memoryValue.isNotBlank()
-                    MemoryChip("MC", enabled = hasMem) {
-                        tapHaptic()
-                        scope.launch { repository.setMemory("") }
-                    }
-                    MemoryChip("MR", enabled = hasMem) {
-                        insertAtCursor(settings.memoryValue.replace('-', '−'))
-                    }
-                    MemoryChip("M+", enabled = true) { adjustMemory(subtract = false) }
-                    MemoryChip("M−", enabled = true) { adjustMemory(subtract = true) }
-                    MemoryChip("Ans", enabled = history.isNotEmpty()) { insertAtCursor("ans") }
-                    if (hasMem) {
-                        Text(
-                            text = stringResource(R.string.memory_badge, formattedMemory),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
-                    }
+                val hasMem = settings.memoryValue.isNotBlank()
+                MemoryChip("MC", enabled = hasMem, height = rowH) {
+                    tapHaptic()
+                    scope.launch { repository.setMemory("") }
                 }
-                IconButton(onClick = { moveCursor(-1) }, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, modifier = Modifier.size(20.dp))
+                MemoryChip("MR", enabled = hasMem, height = rowH) {
+                    insertAtomsFromText(settings.memoryValue)
                 }
-                IconButton(onClick = { moveCursor(1) }, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(20.dp))
+                MemoryChip("M+", enabled = true, height = rowH) { adjustMemory(subtract = false) }
+                MemoryChip("M−", enabled = true, height = rowH) { adjustMemory(subtract = true) }
+                MemoryChip("Ans", enabled = history.isNotEmpty(), height = rowH) {
+                    tapHaptic()
+                    doc = doc.insertAtom("ans")
                 }
-                TextButton(
-                    onClick = { showSci = !showSci },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.height(34.dp),
-                ) {
-                    Icon(
-                        imageVector = if (showSci) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                if (hasMem) {
+                    Text(
+                        text = stringResource(R.string.memory_badge, formattedMemory),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 4.dp),
                     )
-                    Spacer(Modifier.width(2.dp))
-                    Text(stringResource(R.string.calc_sci_toggle), style = MaterialTheme.typography.labelMedium)
                 }
             }
-
-            // Focused scientific strip: sin, cos, tg, π, e, ln, log, ^, √, !, ; (+ INV)
-            AnimatedVisibility(
-                visible = showSci,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
+            IconButton(onClick = { tapHaptic(); doc = doc.moveLeft() }, modifier = Modifier.size(rowH)) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = { tapHaptic(); doc = doc.moveRight() }, modifier = Modifier.size(rowH)) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+            TextButton(
+                onClick = { showSci = !showSci },
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                modifier = Modifier.height(rowH),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SciKey(if (invMode) "INV*" else "INV", highlight = invMode, Modifier.weight(1f)) { invMode = !invMode }
-                        SciKey(if (invMode) "asin" else "sin", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "asin(" else "sin(") }
-                        SciKey(if (invMode) "acos" else "cos", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "acos(" else "cos(") }
-                        SciKey(if (invMode) "atg" else "tg", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "atg(" else "tg(") }
-                        SciKey("π", false, Modifier.weight(1f)) { insertAtCursor("π") }
-                        SciKey("e", false, Modifier.weight(1f)) { insertAtCursor("e") }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SciKey(if (invMode) "eˣ" else "ln", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "exp(" else "ln(") }
-                        SciKey(if (invMode) "log₂" else "log", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "log2(" else "log(") }
-                        SciKey("^", false, Modifier.weight(1f)) { insertAtCursor("^") }
-                        SciKey(if (invMode) "∛" else "√", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "cbrt(" else "√(") }
-                        SciKey("!", false, Modifier.weight(1f)) { insertAtCursor("!") }
-                        SciKey(";", false, Modifier.weight(1f)) { insertAtCursor(";") }
-                    }
-                }
+                Icon(
+                    imageVector = if (showSci) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(2.dp))
+                Text(stringResource(R.string.calc_sci_toggle), style = MaterialTheme.typography.labelMedium)
             }
+        }
+    }
 
-            // Main keypad
-            Column(
+    @Composable
+    fun sciPanel(keyHeight: Dp, gap: Dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                SciKey(if (invMode) "INV*" else "INV", highlight = invMode, keyHeight, Modifier.weight(1f)) { invMode = !invMode }
+                SciKey(if (invMode) "asin" else "sin", false, keyHeight, Modifier.weight(1f)) {
+                    tapHaptic(); doc = doc.insertFunc(if (invMode) "asin" else "sin")
+                }
+                SciKey(if (invMode) "acos" else "cos", false, keyHeight, Modifier.weight(1f)) {
+                    tapHaptic(); doc = doc.insertFunc(if (invMode) "acos" else "cos")
+                }
+                SciKey(if (invMode) "atg" else "tg", false, keyHeight, Modifier.weight(1f)) {
+                    tapHaptic(); doc = doc.insertFunc(if (invMode) "atg" else "tg")
+                }
+                SciKey("π", false, keyHeight, Modifier.weight(1f)) { tapHaptic(); doc = doc.insertAtom("π") }
+                SciKey("e", false, keyHeight, Modifier.weight(1f)) { tapHaptic(); doc = doc.insertAtom("e") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                SciKey(if (invMode) "eˣ" else "ln", false, keyHeight, Modifier.weight(1f)) {
+                    tapHaptic(); doc = doc.insertFunc(if (invMode) "exp" else "ln")
+                }
+                SciKey(if (invMode) "log₂" else "log", false, keyHeight, Modifier.weight(1f)) {
+                    tapHaptic(); doc = if (invMode) doc.insertFunc("log2") else doc.insertLog()
+                }
+                SciKey("^", false, keyHeight, Modifier.weight(1f)) { tapHaptic(); doc = doc.insertPower() }
+                SciKey(if (invMode) "∛" else "√", false, keyHeight, Modifier.weight(1f)) {
+                    tapHaptic(); doc = if (invMode) doc.insertFunc("cbrt") else doc.insertRadical()
+                }
+                SciKey("!", false, keyHeight, Modifier.weight(1f)) { tapHaptic(); doc = doc.insertAtom("!") }
+                SciKey(";", false, keyHeight, Modifier.weight(1f)) { tapHaptic(); doc = doc.insertSemicolonOrNextLogSlot() }
+            }
+        }
+    }
+
+    @Composable
+    fun keypadGrid(keyHeight: Dp, gap: Dp) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            KeypadRow(
+                gap, keyHeight,
+                listOf(
+                    KeySpec("AC", KeyRole.CLEAR) { tapHaptic(); doc = MathDoc.EMPTY },
+                    KeySpec("( )", KeyRole.FUNC) { tapHaptic(); doc = doc.insertSmartBracket() },
+                    KeySpec("%", KeyRole.FUNC) { tapHaptic(); doc = doc.insertAtom("%") },
+                    KeySpec("÷", KeyRole.OP) { tapHaptic(); doc = doc.insertFraction() },
+                ),
+            )
+            KeypadRow(
+                gap, keyHeight,
+                listOf(
+                    KeySpec("7", KeyRole.NUM) { tapHaptic(); doc = doc.insertAtom("7") },
+                    KeySpec("8", KeyRole.NUM) { tapHaptic(); doc = doc.insertAtom("8") },
+                    KeySpec("9", KeyRole.NUM) { tapHaptic(); doc = doc.insertAtom("9") },
+                    KeySpec("×", KeyRole.OP) { tapHaptic(); doc = doc.insertAtom("×") },
+                ),
+            )
+            KeypadRow(
+                gap, keyHeight,
+                listOf(
+                    KeySpec("4", KeyRole.NUM) { tapHaptic(); doc = doc.insertAtom("4") },
+                    KeySpec("5", KeyRole.NUM) { tapHaptic(); doc = doc.insertAtom("5") },
+                    KeySpec("6", KeyRole.NUM) { tapHaptic(); doc = doc.insertAtom("6") },
+                    KeySpec("−", KeyRole.OP) { tapHaptic(); doc = doc.insertAtom("−") },
+                ),
+            )
+            KeypadRow(
+                gap, keyHeight,
+                listOf(
+                    KeySpec("1", KeyRole.NUM) { tapHaptic(); doc = doc.insertAtom("1") },
+                    KeySpec("2", KeyRole.NUM) { tapHaptic(); doc = doc.insertAtom("2") },
+                    KeySpec("3", KeyRole.NUM) { tapHaptic(); doc = doc.insertAtom("3") },
+                    KeySpec("+", KeyRole.OP) { tapHaptic(); doc = doc.insertAtom("+") },
+                ),
+            )
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
-                KeypadRow(
-                    listOf(
-                        KeySpec("AC", KeyRole.CLEAR) { tapHaptic(); setFullExpression("") },
-                        KeySpec("( )", KeyRole.FUNC) { appendSmartBracket() },
-                        KeySpec("%", KeyRole.FUNC) { insertAtCursor("%") },
-                        KeySpec("÷", KeyRole.OP) { insertAtCursor("÷") },
-                    )
+                CalcKey("0", KeyRole.NUM, keyHeight, Modifier.weight(1f)) { tapHaptic(); doc = doc.insertAtom("0") }
+                CalcKey(decLabel, KeyRole.NUM, keyHeight, Modifier.weight(1f)) { tapHaptic(); doc = doc.insertAtom(decLabel) }
+                BackspaceKey(
+                    height = keyHeight,
+                    modifier = Modifier.weight(1f),
+                    onClick = { tapHaptic(); doc = doc.backspace() },
+                    onLongClick = { tapHaptic(); doc = MathDoc.EMPTY },
                 )
-                KeypadRow(
-                    listOf(
-                        KeySpec("7", KeyRole.NUM) { insertAtCursor("7") },
-                        KeySpec("8", KeyRole.NUM) { insertAtCursor("8") },
-                        KeySpec("9", KeyRole.NUM) { insertAtCursor("9") },
-                        KeySpec("×", KeyRole.OP) { insertAtCursor("×") },
-                    )
-                )
-                KeypadRow(
-                    listOf(
-                        KeySpec("4", KeyRole.NUM) { insertAtCursor("4") },
-                        KeySpec("5", KeyRole.NUM) { insertAtCursor("5") },
-                        KeySpec("6", KeyRole.NUM) { insertAtCursor("6") },
-                        KeySpec("−", KeyRole.OP) { insertAtCursor("−") },
-                    )
-                )
-                KeypadRow(
-                    listOf(
-                        KeySpec("1", KeyRole.NUM) { insertAtCursor("1") },
-                        KeySpec("2", KeyRole.NUM) { insertAtCursor("2") },
-                        KeySpec("3", KeyRole.NUM) { insertAtCursor("3") },
-                        KeySpec("+", KeyRole.OP) { insertAtCursor("+") },
-                    )
-                )
+                CalcKey("=", KeyRole.EQUAL, keyHeight, Modifier.weight(1f), onClick = ::commitEqual)
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) { padding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize(),
+        ) {
+            val isLandscape = maxWidth > maxHeight || maxHeight < 540.dp
+
+            if (isLandscape) {
+                val gap = 6.dp
+                val availH = (maxHeight - 16.dp).coerceAtLeast(220.dp)
+                val sciH = if (showSci) 32.dp else 0.dp
+                val sciBlockH = if (showSci) sciH * 2 + gap * 2 else 0.dp
+                val keyH = ((availH - sciBlockH - gap * 4) / 5f).coerceIn(34.dp, 60.dp)
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CalcKey("0", KeyRole.NUM, Modifier.weight(1f)) { insertAtCursor("0") }
-                    CalcKey(decLabel, KeyRole.NUM, Modifier.weight(1f)) { insertAtCursor(decLabel) }
-                    BackspaceKey(Modifier.weight(1f), onClick = ::backspace, onLongClick = { tapHaptic(); setFullExpression("") })
-                    CalcKey("=", KeyRole.EQUAL, Modifier.weight(1f), onClick = ::commitEqual)
+                    // Left pane: slim bar + single-surface 2D display + memory/cursor controls
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(38.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = onOpenHome, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Rounded.Apps, contentDescription = stringResource(R.string.cd_all_tools), modifier = Modifier.size(20.dp))
+                            }
+                            AnglePill(settings.angleMode) {
+                                scope.launch {
+                                    repository.setAngleMode(
+                                        if (settings.angleMode == AngleMode.DEG) AngleMode.RAD else AngleMode.DEG
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            actionMenu(compact = true)
+                        }
+                        displayCard(compact = true, modifier = Modifier.fillMaxWidth().weight(1f))
+                        memoryAndCursorBar(compact = true)
+                    }
+
+                    // Right pane: full-height keypad (+ optional sci panel)
+                    Column(
+                        modifier = Modifier
+                            .weight(1.22f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Bottom,
+                    ) {
+                        AnimatedVisibility(
+                            visible = showSci,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) {
+                            Column {
+                                sciPanel(keyHeight = sciH, gap = gap)
+                                Spacer(Modifier.height(gap))
+                            }
+                        }
+                        keypadGrid(keyHeight = keyH, gap = gap)
+                    }
+                }
+            } else {
+                // Portrait layout with adaptive key heights so display never collapses
+                val gap = 8.dp
+                val sciH = if (showSci) 40.dp else 0.dp
+                val sciBlockH = if (showSci) sciH * 2 + gap * 2 else 0.dp
+                val minDisplay = 148.dp
+                val reservedHeader = 64.dp + 38.dp + 28.dp // TopAppBar + memory bar + paddings
+                val keypadBudget = (maxHeight - reservedHeader - minDisplay - sciBlockH).coerceAtLeast(240.dp)
+                val keyH = ((keypadBudget - gap * 4) / 5f).coerceIn(46.dp, 64.dp)
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    TopAppBar(
+                        navigationIcon = {
+                            IconButton(onClick = onOpenHome) {
+                                Icon(Icons.Rounded.Apps, contentDescription = stringResource(R.string.cd_all_tools))
+                            }
+                        },
+                        title = {
+                            AnglePill(settings.angleMode) {
+                                scope.launch {
+                                    repository.setAngleMode(
+                                        if (settings.angleMode == AngleMode.DEG) AngleMode.RAD else AngleMode.DEG
+                                    )
+                                }
+                            }
+                        },
+                        actions = { actionMenu(compact = false) },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        displayCard(compact = false, modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 120.dp))
+                        memoryAndCursorBar(compact = false)
+                        AnimatedVisibility(
+                            visible = showSci,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) {
+                            sciPanel(keyHeight = 40.dp, gap = 6.dp)
+                        }
+                        keypadGrid(keyHeight = keyH, gap = gap)
+                        Spacer(Modifier.height(4.dp))
+                    }
                 }
             }
-            Spacer(Modifier.height(4.dp))
         }
     }
 
@@ -694,11 +769,11 @@ fun CalculatorScreen(
             HistorySheetContent(
                 history = history,
                 onSelectExpression = {
-                    setFullExpression(it)
+                    doc = MathDoc.fromPlainString(it)
                     showHistorySheet = false
                 },
                 onSelectResult = {
-                    insertAtCursor(it.replace("\u202F", "").replace('-', '−'))
+                    insertAtomsFromText(it)
                     showHistorySheet = false
                 },
                 onToggleFavorite = { id -> scope.launch { repository.toggleFavorite(id) } },
@@ -741,35 +816,41 @@ private fun AnglePill(mode: AngleMode, onClick: () -> Unit) {
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.primaryContainer)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 5.dp),
     )
 }
 
 @Composable
-private fun MemoryChip(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun MemoryChip(label: String, enabled: Boolean, height: Dp, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.height(34.dp),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        modifier = Modifier.height(height),
+        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-private fun SciKey(label: String, highlight: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun SciKey(label: String, highlight: Boolean, height: Dp, modifier: Modifier, onClick: () -> Unit) {
     val bg = if (highlight) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceContainerHigh
     val fg = if (highlight) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface
     Box(
         modifier = modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(height)
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = fg, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+        Text(
+            label,
+            color = fg,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
@@ -777,16 +858,16 @@ private enum class KeyRole { NUM, OP, FUNC, CLEAR, EQUAL }
 private data class KeySpec(val label: String, val role: KeyRole, val onClick: () -> Unit)
 
 @Composable
-private fun KeypadRow(keys: List<KeySpec>) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun KeypadRow(gap: Dp, keyHeight: Dp, keys: List<KeySpec>) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
         keys.forEach { spec ->
-            CalcKey(spec.label, spec.role, Modifier.weight(1f), spec.onClick)
+            CalcKey(spec.label, spec.role, keyHeight, Modifier.weight(1f), spec.onClick)
         }
     }
 }
 
 @Composable
-private fun CalcKey(label: String, role: KeyRole, modifier: Modifier, onClick: () -> Unit) {
+private fun CalcKey(label: String, role: KeyRole, height: Dp, modifier: Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, label = "keyScale")
@@ -798,18 +879,24 @@ private fun CalcKey(label: String, role: KeyRole, modifier: Modifier, onClick: (
         KeyRole.CLEAR -> colors.errorContainer to colors.onErrorContainer
         KeyRole.EQUAL -> colors.tertiary to colors.onTertiary
     }
+    val textSp = when {
+        height < 42.dp && (role == KeyRole.NUM || role == KeyRole.OP || role == KeyRole.EQUAL) -> 18.sp
+        height < 42.dp -> 14.sp
+        role == KeyRole.NUM || role == KeyRole.OP || role == KeyRole.EQUAL -> 24.sp
+        else -> 18.sp
+    }
     Box(
         modifier = modifier
-            .height(64.dp)
+            .height(height)
             .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(if (height < 42.dp) 14.dp else 22.dp))
             .background(bg)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            fontSize = if (role == KeyRole.NUM || role == KeyRole.OP || role == KeyRole.EQUAL) 24.sp else 18.sp,
+            fontSize = textSp,
             fontWeight = FontWeight.SemiBold,
             color = fg,
         )
@@ -817,12 +904,12 @@ private fun CalcKey(label: String, role: KeyRole, modifier: Modifier, onClick: (
 }
 
 @Composable
-private fun BackspaceKey(modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun BackspaceKey(height: Dp, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = modifier
-            .height(64.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .height(height)
+            .clip(RoundedCornerShape(if (height < 42.dp) 14.dp else 22.dp))
             .background(colors.secondaryContainer)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
@@ -831,6 +918,7 @@ private fun BackspaceKey(modifier: Modifier, onClick: () -> Unit, onLongClick: (
             imageVector = Icons.AutoMirrored.Rounded.Backspace,
             contentDescription = stringResource(R.string.cd_backspace),
             tint = colors.onSecondaryContainer,
+            modifier = Modifier.size(if (height < 42.dp) 18.dp else 24.dp),
         )
     }
 }

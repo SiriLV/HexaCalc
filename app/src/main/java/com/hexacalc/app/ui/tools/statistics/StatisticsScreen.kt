@@ -81,8 +81,8 @@ fun StatisticsScreen(settings: AppSettings, onBack: () -> Unit) {
             }
 
             if (mode == StatsMode.SUMMARY) {
-                val values = StatisticsMath.parseNumbers(dataText)
-                val summary = StatisticsMath.summarize(values)
+                val values = remember(dataText) { StatisticsMath.parseNumbers(dataText) }
+                val summary = remember(values) { StatisticsMath.summarize(values) }
 
                 item {
                     ToolCard {
@@ -134,8 +134,8 @@ fun StatisticsScreen(settings: AppSettings, onBack: () -> Unit) {
                     }
                 }
             } else {
-                val points = StatisticsMath.parsePairs(pairsText)
-                val reg = StatisticsMath.polynomialRegression(points, degree)
+                val points = remember(pairsText) { StatisticsMath.parsePairs(pairsText) }
+                val reg = remember(points, degree) { StatisticsMath.polynomialRegression(points, degree) }
 
                 item {
                     ToolCard {

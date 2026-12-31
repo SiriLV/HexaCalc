@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SquareFoot
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,7 +87,6 @@ val ALL_TOOLS: List<ToolDescriptor> = listOf(
     ToolDescriptor("dates", R.string.tool_dates, Icons.Rounded.CalendarMonth, ToolCategory.EVERYDAY),
     ToolDescriptor("bodymass", R.string.tool_bodymass, Icons.Rounded.MonitorWeight, ToolCategory.EVERYDAY),
     ToolDescriptor("statistics", R.string.tool_statistics, Icons.Rounded.BarChart, ToolCategory.DATA),
-    ToolDescriptor("sandbox", R.string.tool_sandbox, Icons.Rounded.Widgets, ToolCategory.SCIENCE),
     ToolDescriptor("projectile", R.string.tool_projectile, Icons.Rounded.RocketLaunch, ToolCategory.SCIENCE),
     ToolDescriptor("resistor", R.string.tool_resistor, Icons.Rounded.ElectricalServices, ToolCategory.SCIENCE),
     ToolDescriptor("elements", R.string.tool_elements, Icons.Rounded.Science, ToolCategory.SCIENCE),

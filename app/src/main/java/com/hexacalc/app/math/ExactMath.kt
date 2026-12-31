@@ -348,9 +348,10 @@ object ExactMathEvaluator {
                     val arg = parseArg() ?: return null
                     arg.sqrt()
                 }
-                "sin" -> exactTrig(name, parseArg() ?: return null)
-                "cos" -> exactTrig(name, parseArg() ?: return null)
-                "tan" -> exactTrig(name, parseArg() ?: return null)
+                "sin" -> exactTrig("sin", parseArg() ?: return null)
+                "cos" -> exactTrig("cos", parseArg() ?: return null)
+                "tan", "tg" -> exactTrig("tan", parseArg() ?: return null)
+                "ctg" -> exactTrig("tan", parseArg() ?: return null)?.let { ExactValue.ONE.divideBy(it) }
                 "ans" -> ansExact
                 "log", "log10" -> null
                 else -> null

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.hexacalc.app.ui.calculator
 
 import android.content.ClipData
@@ -13,7 +15,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,8 +39,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -57,7 +61,6 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,11 +84,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,10 +111,10 @@ import java.math.BigDecimal
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CalculatorScreen(
     settings: AppSettings,
@@ -119,14 +127,16 @@ fun CalculatorScreen(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 
-    var expression by rememberSaveable { mutableStateOf("") }
+    var exprField by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue("", TextRange(0)))
+    }
     var showSci by rememberSaveable { mutableStateOf(false) }
     var invMode by rememberSaveable { mutableStateOf(false) }
-    var prettyMode by rememberSaveable { mutableStateOf(true) }
     var showHistorySheet by rememberSaveable { mutableStateOf(false) }
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
-    var showLogDialog by remember { mutableStateOf(false) }
+
+    val expression = exprField.text
 
     val ansValue = remember(history) {
         history.firstOrNull()?.result
@@ -205,27 +215,61 @@ fun CalculatorScreen(
         if (settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    fun appendToken(token: String) {
+    fun setFullExpression(text: String) {
+        exprField = TextFieldValue(text, TextRange(text.length))
+    }
+
+    fun insertAtCursor(token: String) {
         tapHaptic()
-        expression += token
+        val text = exprField.text
+        val start = exprField.selection.min.coerceIn(0, text.length)
+        val end = exprField.selection.max.coerceIn(start, text.length)
+        val next = text.substring(0, start) + token + text.substring(end)
+        val newPos = start + token.length
+        exprField = TextFieldValue(next, TextRange(newPos))
+    }
+
+    fun moveCursor(delta: Int) {
+        tapHaptic()
+        val pos = exprField.selection.end.coerceIn(0, exprField.text.length)
+        val nextPos = (pos + delta).coerceIn(0, exprField.text.length)
+        exprField = exprField.copy(selection = TextRange(nextPos))
     }
 
     fun appendSmartBracket() {
-        tapHaptic()
-        val openCount = expression.count { it == '(' }
-        val closeCount = expression.count { it == ')' }
-        val last = expression.lastOrNull()
+        val text = exprField.text
+        val cursor = exprField.selection.min.coerceIn(0, text.length)
+        val before = text.substring(0, cursor)
+        val openCount = before.count { it == '(' }
+        val closeCount = before.count { it == ')' }
+        val last = before.lastOrNull()
         val canClose = openCount > closeCount && last != null &&
-            (last.isDigit() || last == ')' || last == 'π' || last == 'e' || last == '%' || last == '!' || last == '²')
-        expression += if (canClose) ")" else "("
+            (last.isDigit() || last == ')' || last == 'π' || last == 'e' || last == '%' || last == '!' || last == '²' || last == '³')
+        insertAtCursor(if (canClose) ")" else "(")
     }
 
     fun backspace() {
         tapHaptic()
-        if (expression.isEmpty()) return
-        val funcSuffix = listOf("asinh(", "acosh(", "atanh(", "sinh(", "cosh(", "tanh(", "asin(", "acos(", "atan(", "sqrt(", "cbrt(", "log2(", "sin(", "cos(", "tan(", "log(", "abs(", "exp(", "nCr(", "nPr(", "ans", "ln(")
-            .firstOrNull { expression.endsWith(it) }
-        expression = if (funcSuffix != null) expression.dropLast(funcSuffix.length) else expression.dropLast(1)
+        val text = exprField.text
+        if (text.isEmpty()) return
+        val start = exprField.selection.min.coerceIn(0, text.length)
+        val end = exprField.selection.max.coerceIn(start, text.length)
+        if (start != end) {
+            exprField = TextFieldValue(text.removeRange(start, end), TextRange(start))
+            return
+        }
+        if (start == 0) return
+        val before = text.substring(0, start)
+        val after = text.substring(start)
+        val funcSuffix = listOf(
+            "asinh(", "acosh(", "atanh(", "sinh(", "cosh(", "tanh(",
+            "asin(", "acos(", "atan(", "atg(", "sqrt(", "cbrt(", "log2(",
+            "sin(", "cos(", "tan(", "tg(", "log(", "abs(", "exp(",
+            "nCr(", "nPr(", "ans", "ln(", "√(",
+        ).firstOrNull { before.endsWith(it) }
+        val dropLen = funcSuffix?.length ?: 1
+        val nextBefore = before.dropLast(dropLen)
+        exprField = TextFieldValue(nextBefore + after, TextRange(nextBefore.length))
     }
 
     fun commitEqual() {
@@ -235,9 +279,10 @@ fun CalculatorScreen(
             val savedExpr = expression
             val savedRes = liveResult.formatted
             scope.launch { repository.addHistory(savedExpr, savedRes) }
-            expression = liveResult.rawPlain
+            val plain = liveResult.rawPlain
                 .replace('.', settings.decimalSeparator.char)
                 .replace('-', '−')
+            setFullExpression(plain)
         }
     }
 
@@ -264,9 +309,7 @@ fun CalculatorScreen(
     }
 
     val formattedMemory = remember(settings.memoryValue, settings.decimalSeparator) {
-        settings.memoryValue
-            .replace('-', '−')
-            .replace('.', settings.decimalSeparator.char)
+        settings.memoryValue.replace('-', '−').replace('.', settings.decimalSeparator.char)
     }
 
     Scaffold(
@@ -339,7 +382,7 @@ fun CalculatorScreen(
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Display surface with expression and live result preview
+            // Display surface with movable cursor + automatic textbook stacked-fraction preview
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -351,7 +394,7 @@ fun CalculatorScreen(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(28.dp),
                     )
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
                     .animateContentSize(),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -361,8 +404,8 @@ fun CalculatorScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { expression = last.expression }
-                            .padding(vertical = 4.dp),
+                            .clickable { setFullExpression(last.expression) }
+                            .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.End,
                     ) {
                         Text(
@@ -374,7 +417,7 @@ fun CalculatorScreen(
                         )
                     }
                 } else {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                 }
 
                 Column(
@@ -382,43 +425,56 @@ fun CalculatorScreen(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val scrollState = rememberScrollState()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(scrollState, reverseScrolling = true),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        val exprSize = when {
-                            expression.length > 22 -> 28.sp
-                            expression.length > 14 -> 34.sp
-                            else -> 42.sp
-                        }
-                        if (prettyMode && expression.isNotEmpty()) {
+                    val exprSize = when {
+                        expression.length > 22 -> 24.sp
+                        expression.length > 14 -> 30.sp
+                        else -> 38.sp
+                    }
+
+                    // Editable expression with blinking cursor & zero system keyboard popup
+                    InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
+                        BasicTextField(
+                            value = exprField,
+                            onValueChange = { updated -> exprField = updated },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = exprSize,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.End,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
+                            decorationBox = { innerTextField ->
+                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                                    if (expression.isEmpty()) {
+                                        Text(
+                                            text = "0",
+                                            fontSize = exprSize,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    // Automatic textbook stacked-fraction / radical / log_b preview
+                    if (expression.isNotEmpty() && needsPrettyPreview(expression)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState(), reverseScrolling = true)
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
                             PrettyMathText(
                                 expression = expression,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                                 accentColor = MaterialTheme.colorScheme.primary,
-                                fontSize = exprSize,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { prettyMode = false }
-                                    .padding(vertical = 4.dp),
-                            )
-                        } else {
-                            Text(
-                                text = expression.ifEmpty { "0" },
-                                fontSize = exprSize,
-                                lineHeight = exprSize * 1.15f,
-                                fontWeight = FontWeight.Medium,
-                                color = if (expression.isEmpty()) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                textAlign = TextAlign.End,
-                                maxLines = 2,
-                                modifier = Modifier.clickable(enabled = expression.isNotEmpty()) { prettyMode = true },
+                                fontSize = 20.sp,
                             )
                         }
                     }
@@ -427,18 +483,13 @@ fun CalculatorScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
                                 .clickable { copyText(exactResult) }
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
-                                text = "=",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Text("=", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                             Text(
                                 text = exactResult,
                                 style = MaterialTheme.typography.titleMedium,
@@ -465,21 +516,16 @@ fun CalculatorScreen(
                         Row(
                             modifier = previewModifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             when (liveResult) {
                                 is MathResult.Value -> {
-                                    Text(
-                                        text = "=",
-                                        fontSize = 24.sp,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                    Text("=", fontSize = 22.sp, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
                                     Text(
                                         text = liveResult.formatted,
-                                        fontSize = 26.sp,
+                                        fontSize = 24.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
@@ -508,38 +554,48 @@ fun CalculatorScreen(
                 }
             }
 
-            // Memory row
+            // Memory row + cursor arrows + Sci toggle
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val hasMem = settings.memoryValue.isNotBlank()
-                MemoryChip("MC", enabled = hasMem) {
-                    tapHaptic()
-                    scope.launch { repository.setMemory("") }
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val hasMem = settings.memoryValue.isNotBlank()
+                    MemoryChip("MC", enabled = hasMem) {
+                        tapHaptic()
+                        scope.launch { repository.setMemory("") }
+                    }
+                    MemoryChip("MR", enabled = hasMem) {
+                        insertAtCursor(settings.memoryValue.replace('-', '−'))
+                    }
+                    MemoryChip("M+", enabled = true) { adjustMemory(subtract = false) }
+                    MemoryChip("M−", enabled = true) { adjustMemory(subtract = true) }
+                    MemoryChip("Ans", enabled = history.isNotEmpty()) { insertAtCursor("ans") }
+                    if (hasMem) {
+                        Text(
+                            text = stringResource(R.string.memory_badge, formattedMemory),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
                 }
-                MemoryChip("MR", enabled = hasMem) {
-                    appendToken(settings.memoryValue.replace('-', '−'))
+                IconButton(onClick = { moveCursor(-1) }, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
-                MemoryChip("M+", enabled = true) { adjustMemory(subtract = false) }
-                MemoryChip("M−", enabled = true) { adjustMemory(subtract = true) }
-                MemoryChip("Ans", enabled = history.isNotEmpty()) { appendToken("ans") }
-                if (hasMem) {
-                    Text(
-                        text = stringResource(R.string.memory_badge, formattedMemory),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
+                IconButton(onClick = { moveCursor(1) }, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
-                Spacer(Modifier.weight(1f))
                 TextButton(
                     onClick = { showSci = !showSci },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(34.dp),
                 ) {
                     Icon(
                         imageVector = if (showSci) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
@@ -551,7 +607,7 @@ fun CalculatorScreen(
                 }
             }
 
-            // Collapsible scientific strip
+            // Focused scientific strip: sin, cos, tg, π, e, ln, log, ^, √, !, ; (+ INV)
             AnimatedVisibility(
                 visible = showSci,
                 enter = fadeIn() + expandVertically(),
@@ -560,24 +616,19 @@ fun CalculatorScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SciKey(if (invMode) "INV*" else "INV", highlight = invMode, Modifier.weight(1f)) { invMode = !invMode }
-                        SciKey(if (invMode) "asin" else "sin", false, Modifier.weight(1f)) { appendToken(if (invMode) "asin(" else "sin(") }
-                        SciKey(if (invMode) "acos" else "cos", false, Modifier.weight(1f)) { appendToken(if (invMode) "acos(" else "cos(") }
-                        SciKey(if (invMode) "atan" else "tan", false, Modifier.weight(1f)) { appendToken(if (invMode) "atan(" else "tan(") }
-                        SciKey("π", false, Modifier.weight(1f)) { appendToken("π") }
+                        SciKey(if (invMode) "asin" else "sin", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "asin(" else "sin(") }
+                        SciKey(if (invMode) "acos" else "cos", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "acos(" else "cos(") }
+                        SciKey(if (invMode) "atg" else "tg", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "atg(" else "tg(") }
+                        SciKey("π", false, Modifier.weight(1f)) { insertAtCursor("π") }
+                        SciKey("e", false, Modifier.weight(1f)) { insertAtCursor("e") }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SciKey(if (invMode) "eˣ" else "ln", false, Modifier.weight(1f)) { appendToken(if (invMode) "exp(" else "ln(") }
-                        SciKey(if (invMode) "log₂" else "log", false, Modifier.weight(1f)) { appendToken(if (invMode) "log2(" else "log(") }
-                        SciKey("logₙ", false, Modifier.weight(1f)) { tapHaptic(); showLogDialog = true }
-                        SciKey(if (invMode) "∛" else "√", false, Modifier.weight(1f)) { appendToken(if (invMode) "cbrt(" else "√(") }
-                        SciKey("xʸ", false, Modifier.weight(1f)) { appendToken("^") }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SciKey("x^(1/2)", false, Modifier.weight(1.3f)) { appendToken("^(1÷2)") }
-                        SciKey("a/b", false, Modifier.weight(1f)) { appendToken("÷") }
-                        SciKey(";", false, Modifier.weight(0.8f)) { appendToken(";") }
-                        SciKey("!", false, Modifier.weight(0.8f)) { appendToken("!") }
-                        SciKey("e", false, Modifier.weight(0.8f)) { appendToken("e") }
+                        SciKey(if (invMode) "eˣ" else "ln", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "exp(" else "ln(") }
+                        SciKey(if (invMode) "log₂" else "log", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "log2(" else "log(") }
+                        SciKey("^", false, Modifier.weight(1f)) { insertAtCursor("^") }
+                        SciKey(if (invMode) "∛" else "√", false, Modifier.weight(1f)) { insertAtCursor(if (invMode) "cbrt(" else "√(") }
+                        SciKey("!", false, Modifier.weight(1f)) { insertAtCursor("!") }
+                        SciKey(";", false, Modifier.weight(1f)) { insertAtCursor(";") }
                     }
                 }
             }
@@ -589,43 +640,43 @@ fun CalculatorScreen(
             ) {
                 KeypadRow(
                     listOf(
-                        KeySpec("AC", KeyRole.CLEAR) { tapHaptic(); expression = "" },
+                        KeySpec("AC", KeyRole.CLEAR) { tapHaptic(); setFullExpression("") },
                         KeySpec("( )", KeyRole.FUNC) { appendSmartBracket() },
-                        KeySpec("%", KeyRole.FUNC) { appendToken("%") },
-                        KeySpec("÷", KeyRole.OP) { appendToken("÷") },
+                        KeySpec("%", KeyRole.FUNC) { insertAtCursor("%") },
+                        KeySpec("÷", KeyRole.OP) { insertAtCursor("÷") },
                     )
                 )
                 KeypadRow(
                     listOf(
-                        KeySpec("7", KeyRole.NUM) { appendToken("7") },
-                        KeySpec("8", KeyRole.NUM) { appendToken("8") },
-                        KeySpec("9", KeyRole.NUM) { appendToken("9") },
-                        KeySpec("×", KeyRole.OP) { appendToken("×") },
+                        KeySpec("7", KeyRole.NUM) { insertAtCursor("7") },
+                        KeySpec("8", KeyRole.NUM) { insertAtCursor("8") },
+                        KeySpec("9", KeyRole.NUM) { insertAtCursor("9") },
+                        KeySpec("×", KeyRole.OP) { insertAtCursor("×") },
                     )
                 )
                 KeypadRow(
                     listOf(
-                        KeySpec("4", KeyRole.NUM) { appendToken("4") },
-                        KeySpec("5", KeyRole.NUM) { appendToken("5") },
-                        KeySpec("6", KeyRole.NUM) { appendToken("6") },
-                        KeySpec("−", KeyRole.OP) { appendToken("−") },
+                        KeySpec("4", KeyRole.NUM) { insertAtCursor("4") },
+                        KeySpec("5", KeyRole.NUM) { insertAtCursor("5") },
+                        KeySpec("6", KeyRole.NUM) { insertAtCursor("6") },
+                        KeySpec("−", KeyRole.OP) { insertAtCursor("−") },
                     )
                 )
                 KeypadRow(
                     listOf(
-                        KeySpec("1", KeyRole.NUM) { appendToken("1") },
-                        KeySpec("2", KeyRole.NUM) { appendToken("2") },
-                        KeySpec("3", KeyRole.NUM) { appendToken("3") },
-                        KeySpec("+", KeyRole.OP) { appendToken("+") },
+                        KeySpec("1", KeyRole.NUM) { insertAtCursor("1") },
+                        KeySpec("2", KeyRole.NUM) { insertAtCursor("2") },
+                        KeySpec("3", KeyRole.NUM) { insertAtCursor("3") },
+                        KeySpec("+", KeyRole.OP) { insertAtCursor("+") },
                     )
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CalcKey("0", KeyRole.NUM, Modifier.weight(1f)) { appendToken("0") }
-                    CalcKey(decLabel, KeyRole.NUM, Modifier.weight(1f)) { appendToken(decLabel) }
-                    BackspaceKey(Modifier.weight(1f), onClick = ::backspace, onLongClick = { tapHaptic(); expression = "" })
+                    CalcKey("0", KeyRole.NUM, Modifier.weight(1f)) { insertAtCursor("0") }
+                    CalcKey(decLabel, KeyRole.NUM, Modifier.weight(1f)) { insertAtCursor(decLabel) }
+                    BackspaceKey(Modifier.weight(1f), onClick = ::backspace, onLongClick = { tapHaptic(); setFullExpression("") })
                     CalcKey("=", KeyRole.EQUAL, Modifier.weight(1f), onClick = ::commitEqual)
                 }
             }
@@ -643,11 +694,11 @@ fun CalculatorScreen(
             HistorySheetContent(
                 history = history,
                 onSelectExpression = {
-                    expression = it
+                    setFullExpression(it)
                     showHistorySheet = false
                 },
                 onSelectResult = {
-                    expression += it.replace("\u202F", "").replace('-', '−')
+                    insertAtCursor(it.replace("\u202F", "").replace('-', '−'))
                     showHistorySheet = false
                 },
                 onToggleFavorite = { id -> scope.launch { repository.toggleFavorite(id) } },
@@ -677,46 +728,6 @@ fun CalculatorScreen(
             },
         )
     }
-
-    if (showLogDialog) {
-        var baseText by remember { mutableStateOf("2") }
-        var argText by remember { mutableStateOf("8") }
-        AlertDialog(
-            onDismissRequest = { showLogDialog = false },
-            title = { Text(stringResource(R.string.calc_log_base_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = baseText,
-                        onValueChange = { baseText = it },
-                        label = { Text(stringResource(R.string.calc_log_base)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    OutlinedTextField(
-                        value = argText,
-                        onValueChange = { argText = it },
-                        label = { Text(stringResource(R.string.calc_log_arg)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val b = baseText.trim()
-                    val x = argText.trim()
-                    if (b.isNotEmpty() && x.isNotEmpty()) {
-                        expression += "log($b;$x)"
-                    }
-                    showLogDialog = false
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLogDialog = false }) { Text(stringResource(R.string.action_cancel)) }
-            },
-        )
-    }
 }
 
 @Composable
@@ -740,7 +751,7 @@ private fun MemoryChip(label: String, enabled: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.height(34.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
@@ -805,7 +816,6 @@ private fun CalcKey(label: String, role: KeyRole, modifier: Modifier, onClick: (
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BackspaceKey(modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -857,10 +867,7 @@ private fun HistorySheetContent(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = stringResource(R.string.history_title),
-            style = MaterialTheme.typography.headlineSmall,
-        )
+        Text(text = stringResource(R.string.history_title), style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -943,11 +950,7 @@ private fun HistorySheetContent(
                             }
                         }
                         if (item.note.isNotBlank()) {
-                            Text(
-                                text = item.note,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Text(text = item.note, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(

@@ -30,12 +30,16 @@ import androidx.compose.ui.unit.sp
 /** Lightweight AST nodes for textbook-style stacked fractions, radicals, exponents, and log_b(x). */
 private sealed interface MathNode {
     data class Seq(val items: List<MathNode>) : MathNode
+    data class Group(val inner: MathNode, val closed: Boolean) : MathNode
     data class Text(val text: String, val accent: Boolean = false) : MathNode
     data class Fraction(val num: MathNode, val den: MathNode) : MathNode
     data class Radical(val inner: MathNode) : MathNode
     data class Power(val base: MathNode, val exp: MathNode) : MathNode
-    data class LogBase(val base: MathNode, val arg: MathNode) : MathNode
+    data class LogBase(val base: MathNode, val arg: MathNode, val closed: Boolean) : MathNode
 }
+
+fun needsPrettyPreview(expression: String): Boolean =
+    expression.any { it == '/' || it == '÷' || it == '√' || it == '^' || it == ';' }
 
 @Composable
 fun PrettyMathText(
@@ -47,7 +51,7 @@ fun PrettyMathText(
 ) {
     val node = parsePretty(expression)
     Box(modifier = modifier) {
-        RenderNode(node = node, color = color, accentColor = accentColor, fontSize = fontSize)
+        RenderNode(node = node, color = color, accentColor = accentColor, fontSize = fontSize, depth = 0)
     }
 }
 
@@ -57,6 +61,7 @@ private fun RenderNode(
     color: Color,
     accentColor: Color,
     fontSize: TextUnit,
+    depth: Int,
 ) {
     when (node) {
         is MathNode.Seq -> {
@@ -64,7 +69,16 @@ private fun RenderNode(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                node.items.forEach { child -> RenderNode(child, color, accentColor, fontSize) }
+                node.items.forEach { child -> RenderNode(child, color, accentColor, fontSize, depth) }
+            }
+        }
+        is MathNode.Group -> {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("(", color = color.copy(alpha = 0.85f), fontSize = fontSize, fontWeight = FontWeight.Normal)
+                RenderNode(node.inner, color, accentColor, fontSize, depth)
+                if (node.closed) {
+                    Text(")", color = color.copy(alpha = 0.85f), fontSize = fontSize, fontWeight = FontWeight.Normal)
+                }
             }
         }
         is MathNode.Text -> {
@@ -77,7 +91,9 @@ private fun RenderNode(
             )
         }
         is MathNode.Fraction -> {
-            val childSize = (fontSize.value * 0.72f).coerceAtLeast(13f).sp
+            val childSize = (fontSize.value * (if (depth == 0) 0.78f else 0.86f)).coerceAtLeast(11f).sp
+            val cleanNum = unwrapGroup(node.num)
+            val cleanDen = unwrapGroup(node.den)
             Column(
                 modifier = Modifier
                     .width(IntrinsicSize.Max)
@@ -85,17 +101,18 @@ private fun RenderNode(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                RenderNode(node.num, color, accentColor, childSize)
+                RenderNode(cleanNum, color, accentColor, childSize, depth + 1)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(1.8.dp)
-                        .background(accentColor.copy(alpha = 0.85f)),
+                        .height(if (depth == 0) 1.8.dp else 1.2.dp)
+                        .background(accentColor.copy(alpha = 0.9f)),
                 )
-                RenderNode(node.den, color, accentColor, childSize)
+                RenderNode(cleanDen, color, accentColor, childSize, depth + 1)
             }
         }
         is MathNode.Radical -> {
+            val inner = unwrapGroup(node.inner)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(horizontal = 2.dp),
@@ -103,12 +120,12 @@ private fun RenderNode(
                 Box(
                     modifier = Modifier
                         .drawBehind {
-                            val strokeW = 1.8.dp.toPx()
+                            val strokeW = 1.6.dp.toPx()
                             val path = Path().apply {
                                 moveTo(0f, size.height * 0.60f)
-                                lineTo(size.width * 0.30f, size.height * 0.56f)
-                                lineTo(size.width * 0.55f, size.height * 0.94f)
-                                lineTo(size.width * 0.96f, strokeW * 0.6f)
+                                lineTo(size.width * 0.28f, size.height * 0.56f)
+                                lineTo(size.width * 0.54f, size.height * 0.94f)
+                                lineTo(size.width * 0.98f, strokeW * 0.6f)
                             }
                             drawPath(
                                 path,
@@ -122,61 +139,69 @@ private fun RenderNode(
                 Box(
                     modifier = Modifier
                         .drawBehind {
-                            val strokeW = 1.6.dp.toPx()
+                            val strokeW = 1.5.dp.toPx()
                             drawLine(accentColor, Offset(0f, strokeW * 0.6f), Offset(size.width, strokeW * 0.6f), strokeW)
                         }
                         .padding(top = 3.dp, start = 2.dp, end = 3.dp),
                 ) {
-                    RenderNode(node.inner, color, accentColor, fontSize)
+                    RenderNode(inner, color, accentColor, fontSize, depth + 1)
                 }
             }
         }
         is MathNode.Power -> {
-            val expSize = (fontSize.value * 0.62f).coerceAtLeast(11f).sp
+            val expSize = (fontSize.value * 0.64f).coerceAtLeast(10f).sp
+            val cleanExp = unwrapGroup(node.exp)
             Row(verticalAlignment = Alignment.Top) {
                 Box(modifier = Modifier.align(Alignment.CenterVertically)) {
-                    RenderNode(node.base, color, accentColor, fontSize)
+                    RenderNode(node.base, color, accentColor, fontSize, depth)
                 }
                 Box(modifier = Modifier.offset(y = (-4).dp).padding(start = 1.dp)) {
-                    RenderNode(node.exp, color, accentColor, expSize)
+                    RenderNode(cleanExp, color, accentColor, expSize, depth + 1)
                 }
             }
         }
         is MathNode.LogBase -> {
-            val subSize = (fontSize.value * 0.58f).coerceAtLeast(11f).sp
+            val subSize = (fontSize.value * 0.58f).coerceAtLeast(10f).sp
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("log", color = accentColor, fontSize = fontSize, fontWeight = FontWeight.Medium)
+                Text("log", color = accentColor, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
                 Box(modifier = Modifier.offset(y = 5.dp).padding(end = 1.dp)) {
-                    RenderNode(node.base, accentColor, accentColor, subSize)
+                    RenderNode(unwrapGroup(node.base), accentColor, accentColor, subSize, depth + 1)
                 }
-                Text("(", color = color, fontSize = fontSize)
-                RenderNode(node.arg, color, accentColor, fontSize)
-                Text(")", color = color, fontSize = fontSize)
+                Text("(", color = color.copy(alpha = 0.85f), fontSize = fontSize)
+                RenderNode(node.arg, color, accentColor, fontSize, depth + 1)
+                if (node.closed) {
+                    Text(")", color = color.copy(alpha = 0.85f), fontSize = fontSize)
+                }
             }
         }
     }
 }
 
+private fun unwrapGroup(node: MathNode): MathNode =
+    if (node is MathNode.Group && node.closed) node.inner else node
+
 private fun parsePretty(raw: String): MathNode {
     if (raw.isEmpty()) return MathNode.Text("0")
-    return PrettyParser(raw.replace('÷', '/').replace('×', '×')).parseExpr()
+    return PrettyParser(raw.replace('÷', '/')).parseExpr()
 }
 
 private class PrettyParser(private val s: String) {
     private var i = 0
+    private var recursion = 0
 
     private fun peek(): Char? = s.getOrNull(i)
     private fun next(): Char = s[i++]
 
     fun parseExpr(): MathNode {
+        if (++recursion > 64) { recursion--; return MathNode.Text(s.substring(i)) }
         val items = mutableListOf<MathNode>()
-        val first = parseTerm()
-        items += first
+        items += parseTerm()
         while (peek() == '+' || peek() == '−' || peek() == '-') {
             val op = next()
             items += MathNode.Text(" ${if (op == '-') '−' else op} ", accent = true)
             items += parseTerm()
         }
+        recursion--
         return if (items.size == 1) items[0] else MathNode.Seq(items)
     }
 
@@ -195,7 +220,7 @@ private class PrettyParser(private val s: String) {
                     val right = parsePower()
                     left = MathNode.Seq(listOf(left, MathNode.Text(" × ", accent = true), right))
                 }
-                ch != null && (ch.isDigit() || ch == '(' || ch == 'π' || ch == '√' || ch.isLetter()) && !isClosingOrOp(ch) -> {
+                ch != null && (ch.isDigit() || ch == '(' || ch == 'π' || ch == 'φ' || ch == '√' || ch == '∛' || ch.isLetter()) && !isClosingOrOp(ch) -> {
                     val right = parsePower()
                     left = MathNode.Seq(listOf(left, right))
                 }
@@ -229,8 +254,7 @@ private class PrettyParser(private val s: String) {
                 next()
                 val inner = parseExpr()
                 val closed = if (peek() == ')') { next(); true } else false
-                if (closed) MathNode.Seq(listOf(MathNode.Text("("), inner, MathNode.Text(")")))
-                else MathNode.Seq(listOf(MathNode.Text("("), inner))
+                MathNode.Group(inner, closed)
             }
             ch == '√' -> {
                 next()
@@ -264,7 +288,7 @@ private class PrettyParser(private val s: String) {
             }
             ch.isLetter() -> {
                 val start = i
-                while (peek()?.let { it.isLetter() || (it.isDigit() && s.substring(start, i).startsWith("log")) } == true) next()
+                while (peek()?.let { it.isLetter() || (it.isDigit() && s.substring(start, i) == "log") } == true) next()
                 val name = s.substring(start, i)
                 if (name == "log" && peek() == '(') {
                     next()
@@ -272,23 +296,18 @@ private class PrettyParser(private val s: String) {
                     if (peek() == ';') {
                         next()
                         val second = parseExpr()
-                        if (peek() == ')') next()
-                        return MathNode.LogBase(first, second)
+                        val closed = if (peek() == ')') { next(); true } else false
+                        return MathNode.LogBase(first, second, closed)
                     } else {
                         val closed = if (peek() == ')') { next(); true } else false
-                        return if (closed) {
-                            MathNode.Seq(listOf(MathNode.Text("log", accent = true), MathNode.Text("("), first, MathNode.Text(")")))
-                        } else {
-                            MathNode.Seq(listOf(MathNode.Text("log", accent = true), MathNode.Text("("), first))
-                        }
+                        return MathNode.Seq(listOf(MathNode.Text("log", accent = true), MathNode.Group(first, closed)))
                     }
                 }
                 if (peek() == '(') {
                     next()
                     val inner = parseExpr()
                     val closed = if (peek() == ')') { next(); true } else false
-                    val tail = if (closed) listOf(MathNode.Text("("), inner, MathNode.Text(")")) else listOf(MathNode.Text("("), inner)
-                    MathNode.Seq(listOf(MathNode.Text(name, accent = true)) + tail)
+                    MathNode.Seq(listOf(MathNode.Text(name, accent = true), MathNode.Group(inner, closed)))
                 } else {
                     MathNode.Text(name)
                 }

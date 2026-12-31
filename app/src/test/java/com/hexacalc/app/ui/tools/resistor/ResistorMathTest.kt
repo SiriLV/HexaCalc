@@ -25,5 +25,10 @@ class ResistorMathTest {
         assertEquals(ResistorBandColor.YELLOW, bands[0])
         assertEquals(ResistorBandColor.VIOLET, bands[1])
         assertEquals(ResistorBandColor.RED, bands[3])
+
+        val low = ResistorMath.encode(0.47, 4)!!
+        assertEquals(ResistorBandColor.YELLOW, low[0])
+        assertEquals(ResistorBandColor.VIOLET, low[1])
+        assertEquals(ResistorBandColor.SILVER, low[3])
     }
 }

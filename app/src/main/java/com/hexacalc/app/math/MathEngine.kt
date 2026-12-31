@@ -7,12 +7,36 @@ import kotlin.math.abs
 
 object MathEngine {
     private val SINGLE_ARG_FUNCTIONS = setOf(
-        "sin", "cos", "tan", "asin", "acos", "atan",
+        "sin", "cos", "tan", "tg", "asin", "acos", "atan", "atg", "ctg",
         "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
         "ln", "log", "log10", "log2", "exp",
         "sqrt", "cbrt", "abs", "floor", "ceil", "round", "fact",
     )
     private val TWO_ARG_FUNCTIONS = setOf("ncr", "npr", "mod", "pow", "gcd", "lcm", "log")
+
+    /** Pre-tokenized expression for fast repeated evaluation in graphing, roots, and integrals. */
+    class CompiledExpression internal constructor(private val tokens: List<Token>) {
+        fun evaluate(x: Double, y: Double = 0.0, angleMode: AngleMode = AngleMode.RAD): Double? {
+            if (!x.isFinite() || !y.isFinite()) return null
+            return runCatching {
+                val parser = Parser(
+                    tokens = tokens,
+                    angleMode = angleMode,
+                    xValue = BigDecimal.valueOf(x),
+                    yValue = BigDecimal.valueOf(y),
+                    ansValue = BigDecimal.ZERO,
+                )
+                val value = parser.parseExpression().toDouble()
+                if (!parser.isAtEnd()) null else value.takeIf { it.isFinite() }
+            }.getOrNull()
+        }
+    }
+
+    fun compile(expression: String): CompiledExpression? {
+        val cleaned = normalizeExpression(expression)
+        if (cleaned.isEmpty()) return null
+        return runCatching { CompiledExpression(tokenize(cleaned)) }.getOrNull()
+    }
 
     fun evaluate(
         expression: String,
@@ -54,22 +78,7 @@ object MathEngine {
         x: Double,
         y: Double,
         angleMode: AngleMode = AngleMode.RAD,
-    ): Double? {
-        val cleaned = normalizeExpression(expression)
-        if (cleaned.isEmpty() || !x.isFinite() || !y.isFinite()) return null
-        return runCatching {
-            val tokens = tokenize(cleaned)
-            val parser = Parser(
-                tokens = tokens,
-                angleMode = angleMode,
-                xValue = BigDecimal.valueOf(x),
-                yValue = BigDecimal.valueOf(y),
-                ansValue = BigDecimal.ZERO,
-            )
-            val value = parser.parseExpression().toDouble()
-            if (!parser.isAtEnd()) null else value.takeIf { it.isFinite() }
-        }.getOrNull()
-    }
+    ): Double? = compile(expression)?.evaluate(x, y, angleMode)
 
     internal fun tokenizeForExact(raw: String): List<ExactToken> =
         tokenize(raw).map { tok ->
@@ -92,9 +101,10 @@ object MathEngine {
         x: Double,
         angleMode: AngleMode = AngleMode.RAD,
     ): Double? {
+        val compiled = compile(expression) ?: return null
         val h = 1e-6 * maxOf(1.0, abs(x))
-        val fPlus = evaluateAtX(expression, x + h, angleMode) ?: return null
-        val fMinus = evaluateAtX(expression, x - h, angleMode) ?: return null
+        val fPlus = compiled.evaluate(x + h, 0.0, angleMode) ?: return null
+        val fMinus = compiled.evaluate(x - h, 0.0, angleMode) ?: return null
         val slope = (fPlus - fMinus) / (2.0 * h)
         return slope.takeIf { it.isFinite() }
     }
@@ -107,13 +117,14 @@ object MathEngine {
         steps: Int = 200,
     ): Double? {
         if (!a.isFinite() || !b.isFinite() || a == b) return if (a == b) 0.0 else null
+        val compiled = compile(expression) ?: return null
         val n = if (steps % 2 == 0) steps else steps + 1
         val h = (b - a) / n
-        val fa = evaluateAtX(expression, a, angleMode) ?: return null
-        val fb = evaluateAtX(expression, b, angleMode) ?: return null
+        val fa = compiled.evaluate(a, 0.0, angleMode) ?: return null
+        val fb = compiled.evaluate(b, 0.0, angleMode) ?: return null
         var sum = fa + fb
         for (i in 1 until n) {
-            val y = evaluateAtX(expression, a + i * h, angleMode) ?: return null
+            val y = compiled.evaluate(a + i * h, 0.0, angleMode) ?: return null
             sum += (if (i % 2 == 0) 2.0 else 4.0) * y
         }
         return (sum * h / 3.0).takeIf { it.isFinite() }
@@ -126,18 +137,19 @@ object MathEngine {
         angleMode: AngleMode = AngleMode.RAD,
         samples: Int = 400,
     ): List<Double> {
+        val compiled = compile(expression) ?: return emptyList()
         val roots = mutableListOf<Double>()
         val step = (xMax - xMin) / samples
         var prevX = xMin
-        var prevY = evaluateAtX(expression, prevX, angleMode)
+        var prevY = compiled.evaluate(prevX, 0.0, angleMode)
         for (i in 1..samples) {
             val currX = xMin + i * step
-            val currY = evaluateAtX(expression, currX, angleMode)
+            val currY = compiled.evaluate(currX, 0.0, angleMode)
             if (prevY != null && currY != null) {
                 if (abs(currY) < 1e-10) {
                     if (roots.none { abs(it - currX) < step * 1.5 }) roots += cleanZero(currX)
                 } else if (prevY * currY < 0.0) {
-                    val root = bisect(expression, prevX, currX, angleMode)
+                    val root = bisect(compiled, prevX, currX, angleMode)
                     if (root != null && roots.none { abs(it - root) < step }) roots += cleanZero(root)
                 }
             }
@@ -147,13 +159,13 @@ object MathEngine {
         return roots
     }
 
-    private fun bisect(expr: String, lowStart: Double, highStart: Double, mode: AngleMode): Double? {
+    private fun bisect(compiled: CompiledExpression, lowStart: Double, highStart: Double, mode: AngleMode): Double? {
         var lo = lowStart
         var hi = highStart
-        var fLo = evaluateAtX(expr, lo, mode) ?: return null
+        var fLo = compiled.evaluate(lo, 0.0, mode) ?: return null
         repeat(48) {
             val mid = (lo + hi) * 0.5
-            val fMid = evaluateAtX(expr, mid, mode) ?: return null
+            val fMid = compiled.evaluate(mid, 0.0, mode) ?: return null
             if (abs(fMid) < 1e-12) return mid
             if (fLo * fMid <= 0.0) {
                 hi = mid
@@ -163,7 +175,7 @@ object MathEngine {
             }
         }
         val finalMid = (lo + hi) * 0.5
-        val fCheck = evaluateAtX(expr, finalMid, mode) ?: return null
+        val fCheck = compiled.evaluate(finalMid, 0.0, mode) ?: return null
         return finalMid.takeIf { abs(fCheck) < 1e-4 }
     }
 
@@ -253,7 +265,7 @@ object MathEngine {
         return sb.toString()
     }
 
-    private sealed interface Token {
+    internal sealed interface Token {
         data class Number(val value: BigDecimal) : Token
         data class Ident(val name: String) : Token
         data class Op(val ch: Char) : Token
@@ -502,7 +514,12 @@ object MathEngine {
                     } else {
                         parsePower()
                     }
-                    MathFunctions.applyUnary(name, arg, angleMode)
+                    when (name) {
+                        "tg" -> MathFunctions.applyUnary("tan", arg, angleMode)
+                        "atg" -> MathFunctions.applyUnary("atan", arg, angleMode)
+                        "ctg" -> MathFunctions.divide(BigDecimal.ONE, MathFunctions.applyUnary("tan", arg, angleMode))
+                        else -> MathFunctions.applyUnary(name, arg, angleMode)
+                    }
                 }
                 in TWO_ARG_FUNCTIONS -> {
                     if (peek() != Token.LParen) throw MathEvalException(MathError.SYNTAX)

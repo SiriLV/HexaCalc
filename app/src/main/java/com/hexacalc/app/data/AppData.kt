@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import com.hexacalc.app.ui.tools.sandbox.SandboxProject
 
 private val Context.hexaDataStore by preferencesDataStore(name = "hexacalc_store")
 
@@ -119,7 +118,6 @@ class HexaCalcRepository(private val context: Context) {
         val HISTORY = stringPreferencesKey("history_json")
         val CURRENCIES = stringPreferencesKey("currencies_json")
         val CONV_FAVS = stringPreferencesKey("converter_favorites_json")
-        val SANDBOX_PROJECTS = stringPreferencesKey("sandbox_projects_json")
     }
 
     val settings: Flow<AppSettings> = context.hexaDataStore.data.map { p ->
@@ -151,33 +149,6 @@ class HexaCalcRepository(private val context: Context) {
         val raw = p[Keys.CONV_FAVS].orEmpty()
         if (raw.isBlank()) emptyList()
         else runCatching { jsonCodec.decodeFromString<List<ConverterFavorite>>(raw) }.getOrDefault(emptyList())
-    }
-
-    val sandboxProjects: Flow<List<SandboxProject>> = context.hexaDataStore.data.map { p ->
-        val raw = p[Keys.SANDBOX_PROJECTS].orEmpty()
-        if (raw.isBlank()) emptyList()
-        else runCatching { jsonCodec.decodeFromString<List<SandboxProject>>(raw) }.getOrDefault(emptyList())
-    }
-
-    suspend fun saveSandboxProject(project: SandboxProject) {
-        context.hexaDataStore.edit { p ->
-            val current = p[Keys.SANDBOX_PROJECTS].orEmpty().let { raw ->
-                if (raw.isBlank()) emptyList()
-                else runCatching { jsonCodec.decodeFromString<List<SandboxProject>>(raw) }.getOrDefault(emptyList())
-            }
-            val updated = (listOf(project) + current.filterNot { it.id == project.id }).take(40)
-            p[Keys.SANDBOX_PROJECTS] = jsonCodec.encodeToString(updated)
-        }
-    }
-
-    suspend fun deleteSandboxProject(id: String) {
-        context.hexaDataStore.edit { p ->
-            val current = p[Keys.SANDBOX_PROJECTS].orEmpty().let { raw ->
-                if (raw.isBlank()) emptyList()
-                else runCatching { jsonCodec.decodeFromString<List<SandboxProject>>(raw) }.getOrDefault(emptyList())
-            }
-            p[Keys.SANDBOX_PROJECTS] = jsonCodec.encodeToString(current.filterNot { it.id == id })
-        }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) = editKey(Keys.THEME, mode.name)

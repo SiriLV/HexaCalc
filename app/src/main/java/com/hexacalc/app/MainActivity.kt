@@ -30,7 +30,6 @@ import com.hexacalc.app.ui.tools.matrices.MatricesScreen
 import com.hexacalc.app.ui.tools.programmer.ProgrammerScreen
 import com.hexacalc.app.ui.tools.projectile.ProjectileScreen
 import com.hexacalc.app.ui.tools.resistor.ResistorScreen
-import com.hexacalc.app.ui.tools.sandbox.SandboxScreen
 import com.hexacalc.app.ui.tools.statistics.StatisticsScreen
 import kotlinx.coroutines.launch
 
@@ -45,7 +44,6 @@ class MainActivity : AppCompatActivity() {
             val history by repository.history.collectAsState(initial = emptyList())
             val currencies by repository.currencies.collectAsState(initial = DEFAULT_CURRENCY_RATES)
             val converterFavs by repository.converterFavorites.collectAsState(initial = emptyList())
-            val sandboxProjects by repository.sandboxProjects.collectAsState(initial = emptyList())
 
             HexaCalcTheme(
                 themeMode = settings.themeMode,
@@ -106,14 +104,6 @@ class MainActivity : AppCompatActivity() {
                     composable("dates") { DateCalculatorScreen(onBack = goBack) }
                     composable("bodymass") { BodyMassScreen(settings = settings, onBack = goBack) }
                     composable("statistics") { StatisticsScreen(settings = settings, onBack = goBack) }
-                    composable("sandbox") {
-                        SandboxScreen(
-                            savedProjects = sandboxProjects,
-                            onSaveProject = { proj -> scope.launch { repository.saveSandboxProject(proj) } },
-                            onDeleteProject = { id -> scope.launch { repository.deleteSandboxProject(id) } },
-                            onBack = goBack,
-                        )
-                    }
                     composable("projectile") { ProjectileScreen(settings = settings, onBack = goBack) }
                     composable("resistor") { ResistorScreen(onBack = goBack) }
                     composable("elements") { ElementsScreen(onBack = goBack) }

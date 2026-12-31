@@ -37,9 +37,6 @@
     <string name="bmi_underweight">Дефицит массы</string>
     <string name="bmi_weight">Вес</string>
 
-    <string name="calc_log_arg">Аргумент (x)</string>
-    <string name="calc_log_base">Основание (b)</string>
-    <string name="calc_log_base_title">Логарифм log_b(x)</string>
     <string name="calc_sci_toggle">Научн.</string>
 
     <string name="cat_data">Данные</string>
@@ -275,25 +272,6 @@
     <string name="res_reverse">Номинал → Полосы</string>
     <string name="res_value">Сопротивление</string>
 
-    <string name="sb_bodies">Тела</string>
-    <string name="sb_environment">Среда</string>
-    <string name="sb_exported">Проект экспортирован</string>
-    <string name="sb_fluids">Жидкость</string>
-    <string name="sb_gears">Шестерни</string>
-    <string name="sb_imported">Проект импортирован</string>
-    <string name="sb_no_projects">Сохранённых проектов пока нет</string>
-    <string name="sb_projects">Проекты</string>
-    <string name="sb_save_project">Сохранить проект</string>
-    <string name="sb_saved">Проект сохранён</string>
-    <string name="sb_templates">Шаблоны</string>
-    <string name="sb_tool_ball">Шар</string>
-    <string name="sb_tool_emitter">Эмиттер</string>
-    <string name="sb_tool_erase">Ластик</string>
-    <string name="sb_tool_fluid">Жидкость</string>
-    <string name="sb_tool_gear">Шестерня</string>
-    <string name="sb_tool_wall">Стена</string>
-    <string name="sb_tools">Инструменты</string>
-
     <string name="settings_about">О приложении</string>
     <string name="settings_angle_mode">Единицы углов</string>
     <string name="settings_appearance">Оформление</string>
@@ -341,7 +319,6 @@
     <string name="tool_programmer">Программист</string>
     <string name="tool_projectile">Снаряд</string>
     <string name="tool_resistor">Резисторы</string>
-    <string name="tool_sandbox">Песочница</string>
     <string name="tool_statistics">Статистика</string>
 
     <string name="unit_acre">Акр</string>

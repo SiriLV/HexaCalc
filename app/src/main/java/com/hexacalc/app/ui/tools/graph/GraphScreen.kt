@@ -472,6 +472,10 @@ private fun Graph2DCanvas(
     val activeColor = activeFn?.let { PLOT_PALETTE[it.colorIndex % PLOT_PALETTE.size] } ?: MaterialTheme.colorScheme.primary
     val tangentColor = MaterialTheme.colorScheme.secondary
 
+    val compiledMap = remember(functions) {
+        functions.associate { it.id to MathEngine.compile(it.expression) }
+    }
+
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -567,8 +571,10 @@ private fun Graph2DCanvas(
             drawText(tm0, topLeft = Offset(sx(0.0) + 4f, sy(0.0) + 4f))
         }
 
+        val activeCompiled = activeFn?.let { compiledMap[it.id] }
+
         // Integral shade
-        if (showIntegral && activeFn != null && activeFn.visible && activeFn.expression.isNotBlank() && intA != null && intB != null && intA != intB) {
+        if (showIntegral && activeFn != null && activeFn.visible && activeCompiled != null && intA != null && intB != null && intA != intB) {
             val lo = minOf(intA, intB)
             val hi = maxOf(intA, intB)
             val path = Path()
@@ -576,7 +582,7 @@ private fun Graph2DCanvas(
             path.moveTo(sx(lo), sy(0.0))
             for (i in 0..n) {
                 val x = lo + (hi - lo) * i / n
-                val y = MathEngine.evaluateAtX(activeFn.expression, x, AngleMode.RAD) ?: 0.0
+                val y = activeCompiled.evaluate(x, 0.0, AngleMode.RAD) ?: 0.0
                 path.lineTo(sx(x), sy(y.coerceIn(yMin - spanY, yMax + spanY)))
             }
             path.lineTo(sx(hi), sy(0.0))
@@ -587,6 +593,7 @@ private fun Graph2DCanvas(
         // Curves
         functions.forEach { fn ->
             if (!fn.visible || fn.expression.isBlank()) return@forEach
+            val cFn = compiledMap[fn.id] ?: return@forEach
             val color = PLOT_PALETTE[fn.colorIndex % PLOT_PALETTE.size]
             val path = Path()
             var started = false
@@ -594,7 +601,7 @@ private fun Graph2DCanvas(
             val samples = w.toInt().coerceIn(260, 720)
             for (i in 0..samples) {
                 val x = xMin + spanX * i / samples
-                val y = MathEngine.evaluateAtX(fn.expression, x, AngleMode.RAD)
+                val y = cFn.evaluate(x, 0.0, AngleMode.RAD)
                 if (y == null || !y.isFinite() || abs(y - centerY) > spanY * 10.0) {
                     started = false
                     prevY = null
@@ -658,13 +665,14 @@ private fun Graph3DSurfaceCanvas(
     val highColor = Color(0xFFFF8A33)
 
     val grid = remember(expression, range, resolution) {
+        val compiled = MathEngine.compile(expression)
         val n = resolution.coerceIn(10, 30)
         val step = (2.0 * range) / n
         Array(n + 1) { i ->
             val x = -range + i * step
             DoubleArray(n + 1) { j ->
                 val y = -range + j * step
-                MathEngine.evaluateAtXY(expression, x, y, AngleMode.RAD)?.coerceIn(-range * 2.5, range * 2.5) ?: Double.NaN
+                compiled?.evaluate(x, y, AngleMode.RAD)?.coerceIn(-range * 2.5, range * 2.5) ?: Double.NaN
             }
         }
     }

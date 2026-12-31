@@ -1,5 +1,8 @@
 package com.hexacalc.app.ui.tools.currency
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,10 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,8 +64,12 @@ fun CurrencyScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val copiedMsg = stringResource(R.string.msg_copied)
+    fun copyStr(text: String) {
+        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cb?.setPrimaryClip(ClipData.newPlainText("HexaCalc", text))
+        Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
+    }
 
     var fromCode by remember { mutableStateOf("USD") }
     var toCode by remember { mutableStateOf("RUB") }
@@ -169,8 +174,7 @@ fun CurrencyScreen(
                         .clickable {
                             toCode = rate.code
                             if (converted != null) {
-                                clipboard.setText(AnnotatedString(valText))
-                                Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
+                                copyStr(valText)
                             }
                         }
                         .padding(horizontal = 14.dp, vertical = 10.dp),

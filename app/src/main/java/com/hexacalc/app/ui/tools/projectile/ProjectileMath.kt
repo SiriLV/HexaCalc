@@ -1,6 +1,7 @@
 package com.hexacalc.app.ui.tools.projectile
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -14,9 +15,12 @@ data class ProjectileResult(
     val points: List<ProjectilePoint>,
     val flightTime: Double,
     val range: Double,
+    val minX: Double,
+    val maxX: Double,
     val maxHeight: Double,
     val impactSpeed: Double,
     val optimalAngleDeg: Double,
+    val bounceCount: Int,
 )
 
 data class PlanetPreset(val id: String, val nameEn: String, val nameRu: String, val gravity: Double, val airDensity: Double)
@@ -26,6 +30,7 @@ val PLANET_PRESETS = listOf(
     PlanetPreset("earth", "Earth", "Земля", 9.80665, 1.225),
     PlanetPreset("moon", "Moon", "Луна", 1.62, 0.0),
     PlanetPreset("mars", "Mars", "Марс", 3.721, 0.02),
+    PlanetPreset("venus", "Venus", "Венера", 8.87, 65.0),
     PlanetPreset("jupiter", "Jupiter", "Юпитер", 24.79, 0.16),
 )
 
@@ -37,7 +42,7 @@ val OBJECT_PRESETS = listOf(
 )
 
 object ProjectileMath {
-    /** Simulates 2D projectile flight using RK4 with optional quadratic air drag. */
+    /** Full 360° RK4 ballistic simulation with wind, air drag, and optional ground bounces. */
     fun simulate(
         speed: Double,
         angleDeg: Double,
@@ -48,16 +53,20 @@ object ProjectileMath {
         dragCoeff: Double = 0.47,
         massKg: Double = 1.0,
         areaM2: Double = 0.01,
+        windSpeed: Double = 0.0,
+        restitution: Double = 0.0,
     ): ProjectileResult {
         val g = gravity.coerceAtLeast(0.1)
         val v0 = speed.coerceAtLeast(0.0)
         val y0 = height0.coerceAtLeast(0.0)
-        val rad = angleDeg.coerceIn(0.0, 90.0) * PI / 180.0
+        val normAngle = ((angleDeg % 360.0) + 360.0) % 360.0
+        val rad = normAngle * PI / 180.0
         val k = if (airDrag && massKg > 0.0 && airDensity > 0.0) {
             0.5 * airDensity * dragCoeff * areaM2 / massKg
         } else {
             0.0
         }
+        val e = restitution.coerceIn(0.0, 0.95)
 
         val dt = 0.02
         val maxTime = 120.0
@@ -68,13 +77,21 @@ object ProjectileMath {
         var vy = v0 * sin(rad)
         val points = mutableListOf(ProjectilePoint(0.0, x, y, vx, vy))
         var maxH = y
+        var minX = x
+        var maxX = x
+        var bounces = 0
 
         fun accel(cvx: Double, cvy: Double): Pair<Double, Double> {
-            val sp = sqrt(cvx * cvx + cvy * cvy)
-            return (-k * sp * cvx) to (-g - k * sp * cvy)
+            val rvx = cvx - windSpeed
+            val sp = sqrt(rvx * rvx + cvy * cvy)
+            return (-k * sp * rvx) to (-g - k * sp * cvy)
         }
 
         while (t < maxTime && points.size < 6000) {
+            // If launched straight down/horizontally from ground height 0 with no upward velocity
+            if (y <= 0.0 && vy <= 0.0 && t == 0.0) {
+                break
+            }
             val (ax1, ay1) = accel(vx, vy)
             val vx2 = vx + ax1 * dt * 0.5
             val vy2 = vy + ay1 * dt * 0.5
@@ -93,13 +110,27 @@ object ProjectileMath {
             val nt = t + dt
 
             if (ny > maxH) maxH = ny
+            if (nx < minX) minX = nx
+            if (nx > maxX) maxX = nx
+
             if (ny <= 0.0 && nt > dt * 0.5) {
                 val frac = if (y - ny != 0.0) (y / (y - ny)).coerceIn(0.0, 1.0) else 1.0
                 val landT = t + dt * frac
                 val landX = x + (nx - x) * frac
                 val landVx = vx + (nvx - vx) * frac
                 val landVy = vy + (nvy - vy) * frac
+                if (landX < minX) minX = landX
+                if (landX > maxX) maxX = landX
                 points += ProjectilePoint(landT, landX, 0.0, landVx, landVy)
+                if (e > 0.05 && abs(landVy) > 0.9 && bounces < 12) {
+                    bounces++
+                    t = landT
+                    x = landX
+                    y = 0.001
+                    vx = landVx * 0.94
+                    vy = abs(landVy) * e
+                    continue
+                }
                 break
             }
             x = nx; y = ny; vx = nvx; vy = nvy; t = nt
@@ -116,9 +147,12 @@ object ProjectileMath {
             points = points,
             flightTime = last.t,
             range = last.x,
+            minX = minX,
+            maxX = maxX,
             maxHeight = maxH,
             impactSpeed = last.speed,
             optimalAngleDeg = optAngle,
+            bounceCount = bounces,
         )
     }
 

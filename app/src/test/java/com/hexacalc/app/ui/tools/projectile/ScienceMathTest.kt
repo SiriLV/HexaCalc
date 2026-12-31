@@ -30,6 +30,14 @@ class ScienceMathTest {
     }
 
     @Test
+    fun backwardLaunchAndBouncesWork() {
+        val back = ProjectileMath.simulate(25.0, 135.0, 0.0, 9.80665, airDrag = false)
+        assertTrue(back.range < 0.0)
+        val bouncy = ProjectileMath.simulate(20.0, 60.0, 0.0, 9.80665, airDrag = false, restitution = 0.65)
+        assertTrue(bouncy.bounceCount >= 2)
+    }
+
+    @Test
     fun bmiNormalAndBmr() {
         val res = BodyMassMath.calculate(70.0, 175.0, 28, Sex.MALE, ActivityLevel.MODERATE)!!
         assertEquals(22.857, res.bmi, 0.01)

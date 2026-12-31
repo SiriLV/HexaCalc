@@ -12,7 +12,7 @@ object MathEngine {
         "ln", "log", "log10", "log2", "exp",
         "sqrt", "cbrt", "abs", "floor", "ceil", "round", "fact",
     )
-    private val TWO_ARG_FUNCTIONS = setOf("ncr", "npr", "mod", "pow", "gcd", "lcm")
+    private val TWO_ARG_FUNCTIONS = setOf("ncr", "npr", "mod", "pow", "gcd", "lcm", "log")
 
     fun evaluate(
         expression: String,
@@ -47,16 +47,45 @@ object MathEngine {
         expression: String,
         x: Double,
         angleMode: AngleMode = AngleMode.RAD,
+    ): Double? = evaluateAtXY(expression, x, y = 0.0, angleMode = angleMode)
+
+    fun evaluateAtXY(
+        expression: String,
+        x: Double,
+        y: Double,
+        angleMode: AngleMode = AngleMode.RAD,
     ): Double? {
         val cleaned = normalizeExpression(expression)
-        if (cleaned.isEmpty() || !x.isFinite()) return null
+        if (cleaned.isEmpty() || !x.isFinite() || !y.isFinite()) return null
         return runCatching {
             val tokens = tokenize(cleaned)
-            val parser = Parser(tokens, angleMode, xValue = BigDecimal.valueOf(x), ansValue = BigDecimal.ZERO)
+            val parser = Parser(
+                tokens = tokens,
+                angleMode = angleMode,
+                xValue = BigDecimal.valueOf(x),
+                yValue = BigDecimal.valueOf(y),
+                ansValue = BigDecimal.ZERO,
+            )
             val value = parser.parseExpression().toDouble()
             if (!parser.isAtEnd()) null else value.takeIf { it.isFinite() }
         }.getOrNull()
     }
+
+    internal fun tokenizeForExact(raw: String): List<ExactToken> =
+        tokenize(raw).map { tok ->
+            when (tok) {
+                is Token.Number -> ExactToken.Number(tok.value)
+                is Token.Ident -> ExactToken.Ident(tok.name)
+                is Token.Op -> ExactToken.Op(tok.ch)
+                Token.LParen -> ExactToken.LParen
+                Token.RParen -> ExactToken.RParen
+                Token.Comma -> ExactToken.Comma
+                Token.Percent -> ExactToken.Percent
+                Token.Square -> ExactToken.Square
+                Token.Cube -> ExactToken.Cube
+                Token.Factorial -> throw MathEvalException(MathError.SYNTAX)
+            }
+        }
 
     fun numericalDerivative(
         expression: String,
@@ -302,6 +331,7 @@ object MathEngine {
         private val angleMode: AngleMode,
         private val xValue: BigDecimal?,
         private val ansValue: BigDecimal,
+        private val yValue: BigDecimal? = null,
     ) {
         private var pos = 0
 
@@ -440,6 +470,29 @@ object MathEngine {
                 "phi" -> MathFunctions.PHI_BD
                 "ans" -> ansValue
                 "x" -> xValue ?: throw MathEvalException(MathError.SYNTAX)
+                "y" -> yValue ?: throw MathEvalException(MathError.SYNTAX)
+                "log" -> {
+                    if (peek() == Token.LParen) {
+                        consume()
+                        val first = parseExpression()
+                        if (peek() == Token.Comma) {
+                            consume()
+                            val second = parseExpression()
+                            if (peek() == Token.RParen) consume()
+                            // log(base; value)
+                            val base = first.toDouble()
+                            val value = second.toDouble()
+                            if (base <= 0.0 || base == 1.0 || value <= 0.0) throw MathEvalException(MathError.DOMAIN)
+                            MathFunctions.toDecimal(kotlin.math.ln(value) / kotlin.math.ln(base))
+                        } else {
+                            if (peek() == Token.RParen) consume()
+                            MathFunctions.applyUnary("log10", first, angleMode)
+                        }
+                    } else {
+                        val arg = parsePower()
+                        MathFunctions.applyUnary("log10", arg, angleMode)
+                    }
+                }
                 in SINGLE_ARG_FUNCTIONS -> {
                     val arg = if (peek() == Token.LParen) {
                         consume()

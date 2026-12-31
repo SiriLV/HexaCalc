@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,12 +42,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hexacalc.app.R
 import com.hexacalc.app.data.AppSettings
 import com.hexacalc.app.math.MathEngine
@@ -54,6 +61,8 @@ import com.hexacalc.app.ui.common.HexaTopBar
 import com.hexacalc.app.ui.common.MetricTile
 import com.hexacalc.app.ui.common.ToolCard
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -64,37 +73,45 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
     val isRu = Locale.getDefault().language == "ru"
     var speed by remember { mutableDoubleStateOf(30.0) }
     var angle by remember { mutableDoubleStateOf(45.0) }
-    var height0 by remember { mutableDoubleStateOf(0.0) }
+    var height0 by remember { mutableDoubleStateOf(10.0) }
+    var gravity by remember { mutableDoubleStateOf(9.80665) }
+    var airDensity by remember { mutableDoubleStateOf(1.225) }
+    var massKg by remember { mutableDoubleStateOf(5.0) }
+    var dragCoeff by remember { mutableDoubleStateOf(0.47) }
+    var areaM2 by remember { mutableDoubleStateOf(0.018) }
+    var wind by remember { mutableDoubleStateOf(0.0) }
+    var restitution by remember { mutableDoubleStateOf(0.5) }
     var airDrag by remember { mutableStateOf(true) }
-    var planet by remember { mutableStateOf(PLANET_PRESETS.first()) }
-    var obj by remember { mutableStateOf(OBJECT_PRESETS.first()) }
+    var selectedPlanetId by remember { mutableStateOf("earth") }
+    var selectedObjId by remember { mutableStateOf("cannonball") }
 
-    val vacuumResult = remember(speed, angle, height0, planet) {
-        ProjectileMath.simulate(speed, angle, height0, planet.gravity, airDrag = false)
+    val vacuumResult = remember(speed, angle, height0, gravity) {
+        ProjectileMath.simulate(speed, angle, height0, gravity, airDrag = false)
     }
-    val simResult = remember(speed, angle, height0, planet, obj, airDrag) {
+    val simResult = remember(speed, angle, height0, gravity, airDrag, airDensity, dragCoeff, massKg, areaM2, wind, restitution) {
         ProjectileMath.simulate(
             speed = speed,
             angleDeg = angle,
             height0 = height0,
-            gravity = planet.gravity,
+            gravity = gravity,
             airDrag = airDrag,
-            airDensity = planet.airDensity,
-            dragCoeff = obj.dragCoeff,
-            massKg = obj.massKg,
-            areaM2 = obj.areaM2,
+            airDensity = airDensity,
+            dragCoeff = dragCoeff,
+            massKg = massKg,
+            areaM2 = areaM2,
+            windSpeed = wind,
+            restitution = restitution,
         )
     }
 
     var playing by remember { mutableStateOf(false) }
     var simTime by remember { mutableDoubleStateOf(0.0) }
-    var launchId by remember { mutableStateOf(0) }
+    var launchId by remember { mutableIntStateOf(0) }
 
-    // Frame-clock playback independent of system animation scale
     LaunchedEffect(playing, launchId, simResult) {
         if (!playing) return@LaunchedEffect
-        val total = simResult.flightTime.coerceAtLeast(0.1)
-        val visualDuration = (total * 0.45).coerceIn(1.2, 4.5)
+        val total = simResult.flightTime.coerceAtLeast(0.05)
+        val visualDuration = (total * 0.45).coerceIn(1.2, 5.5)
         val speedFactor = total / visualDuration
         var lastNanos = withFrameNanos { it }
         while (playing) {
@@ -112,15 +129,28 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
     }
 
     val currentPt = ProjectileMath.sampleAtTime(simResult, simTime)
+    val ke = 0.5 * massKg * currentPt.speed * currentPt.speed
+    val pe = massKg * gravity * currentPt.y
     val landed = simResult.flightTime > 0.0 && simTime >= simResult.flightTime - 1e-4
+
     val fmt = remember(settings) {
         { v: Double -> MathEngine.formatDouble(v, 2, settings.decimalSeparator, settings.grouping) }
     }
 
+    val measurer = rememberTextMeasurer()
     val primary = MaterialTheme.colorScheme.primary
     val accent = MaterialTheme.colorScheme.tertiary
     val muted = MaterialTheme.colorScheme.outlineVariant
-    val groundColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    val groundColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+    val labelStyle = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+
+    // Symmetric or dynamic X span supporting full 360° backward launches
+    val worldMinX = minOf(vacuumResult.minX, simResult.minX, 0.0)
+    val worldMaxX = maxOf(vacuumResult.maxX, simResult.maxX, 10.0)
+    val xPad = maxOf(5.0, (worldMaxX - worldMinX) * 0.08)
+    val xLo = worldMinX - xPad
+    val xHi = worldMaxX + xPad
+    val worldMaxY = maxOf(vacuumResult.maxHeight, simResult.maxHeight, height0, 5.0) * 1.18
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -135,59 +165,73 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(250.dp)
+                        .height(270.dp)
                         .clip(RoundedCornerShape(24.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .pointerInput(Unit) {
                             detectDragGestures { change, _ ->
                                 change.consume()
-                                val originX = 36f
-                                val originY = size.height - 34f
-                                val dx = (change.position.x - originX).coerceAtLeast(10f)
-                                val dy = (originY - change.position.y).coerceAtLeast(1f)
-                                val deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).coerceIn(5.0, 88.0)
+                                // Full 360° angle vector drag from center of origin launch point
+                                val padL = 28f
+                                val padR = 28f
+                                val padT = 24f
+                                val padB = 34f
+                                val plotW = size.width - padL - padR
+                                val plotH = size.height - padT - padB
+                                val ox = (padL + (0.0 - xLo) / (xHi - xLo) * plotW).toFloat()
+                                val oy = (size.height - padB - height0 / worldMaxY * plotH).toFloat()
+                                val dx = change.position.x - ox
+                                val dy = oy - change.position.y
+                                val deg = ((Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) % 360.0) + 360.0) % 360.0
                                 val dist = hypot(dx.toDouble(), dy.toDouble())
                                 angle = deg
-                                speed = (dist / 4.2).coerceIn(5.0, 80.0)
+                                speed = (dist / 2.6).coerceIn(1.0, 120.0)
                                 playing = false
                                 simTime = 0.0
                             }
                         },
                 ) {
-                    val padL = 36f
-                    val padR = 24f
+                    val padL = 28f
+                    val padR = 28f
                     val padT = 24f
                     val padB = 34f
                     val plotW = size.width - padL - padR
                     val plotH = size.height - padT - padB
-                    val maxRange = maxOf(vacuumResult.range, simResult.range, 10.0) * 1.08
-                    val maxHeight = maxOf(vacuumResult.maxHeight, simResult.maxHeight, 5.0) * 1.15
+                    val spanX = (xHi - xLo).coerceAtLeast(1.0)
 
-                    fun sx(x: Double): Float = (padL + x / maxRange * plotW).toFloat()
-                    fun sy(y: Double): Float = (size.height - padB - y / maxHeight * plotH).toFloat()
+                    fun sx(x: Double): Float = (padL + (x - xLo) / spanX * plotW).toFloat()
+                    fun sy(y: Double): Float = (size.height - padB - y / worldMaxY * plotH).toFloat()
 
-                    // Ground line
-                    drawLine(groundColor, Offset(padL - 12f, sy(0.0)), Offset(size.width - padR + 8f, sy(0.0)), strokeWidth = 3f)
+                    // Ground & origin marker
+                    drawLine(groundColor, Offset(padL - 8f, sy(0.0)), Offset(size.width - padR + 8f, sy(0.0)), strokeWidth = 3f)
+                    drawLine(muted.copy(alpha = 0.5f), Offset(sx(0.0), padT), Offset(sx(0.0), sy(0.0)), strokeWidth = 1.6f)
+                    drawText(measurer.measure("${fmt(xLo)} m", labelStyle), topLeft = Offset(padL, sy(0.0) + 6f))
+                    drawText(measurer.measure("${fmt(xHi)} m", labelStyle), topLeft = Offset(size.width - padR - 46f, sy(0.0) + 6f))
 
-                    // Vacuum dashed reference trajectory
+                    // Wind indicator arrow at top right
+                    if (abs(wind) > 0.2) {
+                        val wx = size.width - 70f
+                        val wy = 24f
+                        val dir = if (wind > 0) 1f else -1f
+                        drawLine(Color(0xFF00BFA5), Offset(wx - dir * 18f, wy), Offset(wx + dir * 18f, wy), strokeWidth = 3f)
+                        drawText(measurer.measure("wind ${fmt(wind)}", labelStyle), topLeft = Offset(wx - 24f, wy + 6f))
+                    }
+
+                    // Vacuum reference
                     if (airDrag) {
                         val vacPath = Path()
                         vacuumResult.points.forEachIndexed { idx, p ->
                             if (idx == 0) vacPath.moveTo(sx(p.x), sy(p.y)) else vacPath.lineTo(sx(p.x), sy(p.y))
                         }
-                        drawPath(
-                            vacPath,
-                            muted,
-                            style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f))),
-                        )
+                        drawPath(vacPath, muted, style = Stroke(2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))))
                     }
 
-                    // Active trajectory traveled up to simTime + faint full preview
+                    // Full trajectory preview + active path
                     val fullPath = Path()
                     simResult.points.forEachIndexed { idx, p ->
                         if (idx == 0) fullPath.moveTo(sx(p.x), sy(p.y)) else fullPath.lineTo(sx(p.x), sy(p.y))
                     }
-                    drawPath(fullPath, primary.copy(alpha = 0.25f), style = Stroke(width = 4f))
+                    drawPath(fullPath, primary.copy(alpha = 0.26f), style = Stroke(4f))
 
                     val activePath = Path()
                     var moved = false
@@ -198,22 +242,23 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
                     }
                     if (moved) {
                         activePath.lineTo(sx(currentPt.x), sy(currentPt.y))
-                        drawPath(activePath, primary, style = Stroke(width = 5.5f))
+                        drawPath(activePath, primary, style = Stroke(5.5f))
                     }
 
-                    // Launch vector arrow
-                    val rad = angle * Math.PI / 180.0
-                    val vecLen = (speed / 80.0 * 78.0 + 18.0).toFloat()
+                    // Launch vector arrow (360°)
+                    val rad = angle * PI / 180.0
+                    val vecLen = (speed / 120.0 * 78.0 + 18.0).toFloat()
                     val start = Offset(sx(0.0), sy(height0))
                     val tip = Offset(start.x + vecLen * cos(rad).toFloat(), start.y - vecLen * sin(rad).toFloat())
                     drawLine(accent, start, tip, strokeWidth = 4f)
+                    drawCircle(accent, radius = 5f, center = tip)
 
-                    // Projectile ball + landing ring
+                    // Projectile ball
                     val ball = Offset(sx(currentPt.x), sy(currentPt.y))
                     if (landed) {
-                        drawCircle(accent.copy(alpha = 0.35f), radius = 20f, center = ball, style = Stroke(3.5f))
+                        drawCircle(accent.copy(alpha = 0.35f), radius = 19f, center = ball, style = Stroke(3.2f))
                     }
-                    drawCircle(accent, radius = 10f, center = ball)
+                    drawCircle(accent, radius = 9.5f, center = ball)
                 }
             }
 
@@ -258,6 +303,14 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
 
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricTile("KE", "${fmt(ke)} J", Modifier.weight(1f))
+                    MetricTile("PE", "${fmt(pe)} J", Modifier.weight(1f))
+                    MetricTile(stringResource(R.string.proj_bounces), "${simResult.bounceCount}", Modifier.weight(1f))
+                }
+            }
+
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MetricTile(stringResource(R.string.proj_impact), "${fmt(simResult.impactSpeed)} m/s", Modifier.weight(1f))
                     MetricTile(stringResource(R.string.proj_opt_angle), "${fmt(simResult.optimalAngleDeg)}°", Modifier.weight(1f))
                 }
@@ -266,11 +319,29 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
             item {
                 ToolCard {
                     Text("${stringResource(R.string.proj_speed)}: ${fmt(speed)} m/s", style = MaterialTheme.typography.labelLarge)
-                    Slider(speed.toFloat(), { speed = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 5f..80f)
-                    Text("${stringResource(R.string.proj_angle)}: ${fmt(angle)}°", style = MaterialTheme.typography.labelLarge)
-                    Slider(angle.toFloat(), { angle = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 5f..88f)
+                    Slider(speed.toFloat(), { speed = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 0f..150f)
+
+                    Text("${stringResource(R.string.proj_angle)}: ${fmt(angle)}° (0–360°)", style = MaterialTheme.typography.labelLarge)
+                    Slider(angle.toFloat(), { angle = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 0f..360f)
+
                     Text("${stringResource(R.string.proj_height)}: ${fmt(height0)} m", style = MaterialTheme.typography.labelLarge)
-                    Slider(height0.toFloat(), { height0 = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 0f..50f)
+                    Slider(height0.toFloat(), { height0 = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 0f..150f)
+
+                    Text("${stringResource(R.string.proj_gravity)}: ${fmt(gravity)} m/s²", style = MaterialTheme.typography.labelLarge)
+                    Slider(gravity.toFloat(), { gravity = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 0.5f..30f)
+
+                    Text("${stringResource(R.string.proj_wind)}: ${fmt(wind)} m/s", style = MaterialTheme.typography.labelLarge)
+                    Slider(wind.toFloat(), { wind = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = -30f..30f)
+
+                    Text("${stringResource(R.string.proj_bounce)}: ${fmt(restitution)}", style = MaterialTheme.typography.labelLarge)
+                    Slider(restitution.toFloat(), { restitution = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 0f..0.95f)
+
+                    Text("${stringResource(R.string.proj_mass)}: ${fmt(massKg)} kg", style = MaterialTheme.typography.labelLarge)
+                    Slider(massKg.toFloat(), { massKg = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 0.01f..50f)
+
+                    Text("Cd: ${fmt(dragCoeff)}", style = MaterialTheme.typography.labelLarge)
+                    Slider(dragCoeff.toFloat(), { dragCoeff = it.toDouble(); playing = false; simTime = 0.0 }, valueRange = 0.05f..2.0f)
+
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.proj_air_drag))
                         Switch(checked = airDrag, onCheckedChange = { airDrag = it; playing = false; simTime = 0.0 })
@@ -278,8 +349,13 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PLANET_PRESETS.forEach { p ->
                             FilterChip(
-                                selected = planet.id == p.id,
-                                onClick = { planet = p; playing = false; simTime = 0.0 },
+                                selected = selectedPlanetId == p.id,
+                                onClick = {
+                                    selectedPlanetId = p.id
+                                    gravity = p.gravity
+                                    airDensity = p.airDensity
+                                    playing = false; simTime = 0.0
+                                },
                                 label = { Text(if (isRu) p.nameRu else p.nameEn) },
                             )
                         }
@@ -287,8 +363,14 @@ fun ProjectileScreen(settings: AppSettings, onBack: () -> Unit) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OBJECT_PRESETS.forEach { o ->
                             FilterChip(
-                                selected = obj.id == o.id,
-                                onClick = { obj = o; playing = false; simTime = 0.0 },
+                                selected = selectedObjId == o.id,
+                                onClick = {
+                                    selectedObjId = o.id
+                                    dragCoeff = o.dragCoeff
+                                    massKg = o.massKg
+                                    areaM2 = o.areaM2
+                                    playing = false; simTime = 0.0
+                                },
                                 label = { Text(if (isRu) o.nameRu else o.nameEn) },
                             )
                         }

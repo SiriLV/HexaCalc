@@ -95,6 +95,7 @@ import com.hexacalc.app.data.AppSettings
 import com.hexacalc.app.data.HexaCalcRepository
 import com.hexacalc.app.data.HistoryEntry
 import com.hexacalc.app.math.AngleMode
+import com.hexacalc.app.math.ExactMathEvaluator
 import com.hexacalc.app.math.MathEngine
 import com.hexacalc.app.math.MathError
 import com.hexacalc.app.math.MathResult
@@ -121,9 +122,11 @@ fun CalculatorScreen(
     var expression by rememberSaveable { mutableStateOf("") }
     var showSci by rememberSaveable { mutableStateOf(false) }
     var invMode by rememberSaveable { mutableStateOf(false) }
+    var prettyMode by rememberSaveable { mutableStateOf(true) }
     var showHistorySheet by rememberSaveable { mutableStateOf(false) }
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showLogDialog by remember { mutableStateOf(false) }
 
     val ansValue = remember(history) {
         history.firstOrNull()?.result
@@ -147,6 +150,11 @@ fun CalculatorScreen(
             groupingEnabled = settings.grouping,
             ans = ansValue,
         )
+    }
+
+    val exactResult = remember(expression, settings.angleMode) {
+        if (expression.isBlank()) null
+        else ExactMathEvaluator.evaluateExact(expression, settings.angleMode)
     }
 
     val decLabel = settings.decimalSeparator.char.toString()
@@ -384,21 +392,62 @@ fun CalculatorScreen(
                         val exprSize = when {
                             expression.length > 22 -> 28.sp
                             expression.length > 14 -> 34.sp
-                            else -> 44.sp
+                            else -> 42.sp
                         }
-                        Text(
-                            text = expression.ifEmpty { "0" },
-                            fontSize = exprSize,
-                            lineHeight = exprSize * 1.15f,
-                            fontWeight = FontWeight.Medium,
-                            color = if (expression.isEmpty()) {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            textAlign = TextAlign.End,
-                            maxLines = 2,
-                        )
+                        if (prettyMode && expression.isNotEmpty()) {
+                            PrettyMathText(
+                                expression = expression,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                fontSize = exprSize,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { prettyMode = false }
+                                    .padding(vertical = 4.dp),
+                            )
+                        } else {
+                            Text(
+                                text = expression.ifEmpty { "0" },
+                                fontSize = exprSize,
+                                lineHeight = exprSize * 1.15f,
+                                fontWeight = FontWeight.Medium,
+                                color = if (expression.isEmpty()) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                textAlign = TextAlign.End,
+                                maxLines = 2,
+                                modifier = Modifier.clickable(enabled = expression.isNotEmpty()) { prettyMode = true },
+                            )
+                        }
+                    }
+
+                    if (settings.livePreview && expression.isNotBlank() && exactResult != null && liveResult is MathResult.Value) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                .clickable { copyText(exactResult) }
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "=",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = exactResult,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
 
                     if (settings.livePreview && expression.isNotBlank()) {
@@ -519,9 +568,16 @@ fun CalculatorScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SciKey(if (invMode) "eˣ" else "ln", false, Modifier.weight(1f)) { appendToken(if (invMode) "exp(" else "ln(") }
                         SciKey(if (invMode) "log₂" else "log", false, Modifier.weight(1f)) { appendToken(if (invMode) "log2(" else "log(") }
+                        SciKey("logₙ", false, Modifier.weight(1f)) { tapHaptic(); showLogDialog = true }
                         SciKey(if (invMode) "∛" else "√", false, Modifier.weight(1f)) { appendToken(if (invMode) "cbrt(" else "√(") }
                         SciKey("xʸ", false, Modifier.weight(1f)) { appendToken("^") }
-                        SciKey("!", false, Modifier.weight(1f)) { appendToken("!") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SciKey("x^(1/2)", false, Modifier.weight(1.3f)) { appendToken("^(1÷2)") }
+                        SciKey("a/b", false, Modifier.weight(1f)) { appendToken("÷") }
+                        SciKey(";", false, Modifier.weight(0.8f)) { appendToken(";") }
+                        SciKey("!", false, Modifier.weight(0.8f)) { appendToken("!") }
+                        SciKey("e", false, Modifier.weight(0.8f)) { appendToken("e") }
                     }
                 }
             }
@@ -618,6 +674,46 @@ fun CalculatorScreen(
                 TextButton(onClick = { showClearDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
+            },
+        )
+    }
+
+    if (showLogDialog) {
+        var baseText by remember { mutableStateOf("2") }
+        var argText by remember { mutableStateOf("8") }
+        AlertDialog(
+            onDismissRequest = { showLogDialog = false },
+            title = { Text(stringResource(R.string.calc_log_base_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = baseText,
+                        onValueChange = { baseText = it },
+                        label = { Text(stringResource(R.string.calc_log_base)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    OutlinedTextField(
+                        value = argText,
+                        onValueChange = { argText = it },
+                        label = { Text(stringResource(R.string.calc_log_arg)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val b = baseText.trim()
+                    val x = argText.trim()
+                    if (b.isNotEmpty() && x.isNotEmpty()) {
+                        expression += "log($b;$x)"
+                    }
+                    showLogDialog = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogDialog = false }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }

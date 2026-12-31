@@ -37,6 +37,9 @@
     <string name="bmi_underweight">Дефицит массы</string>
     <string name="bmi_weight">Вес</string>
 
+    <string name="calc_log_arg">Аргумент (x)</string>
+    <string name="calc_log_base">Основание (b)</string>
+    <string name="calc_log_base_title">Логарифм log_b(x)</string>
     <string name="calc_sci_toggle">Научн.</string>
 
     <string name="cat_data">Данные</string>
@@ -97,6 +100,8 @@
     <string name="el_phase">Состояние</string>
     <string name="el_search">Поиск по имени, символу или номеру…</string>
     <string name="el_shells">Электронные оболочки</string>
+    <string name="el_view_list">Список</string>
+    <string name="el_view_table">Таблица</string>
 
     <string name="err_divide_by_zero">Деление на ноль</string>
     <string name="err_domain">Вне области определения</string>
@@ -154,6 +159,7 @@
     <string name="fin_vat_rate">Ставка НДС</string>
     <string name="fin_years">Годы</string>
 
+    <string name="geo_angles_info">Углы / Параметр</string>
     <string name="geo_arc_length">Длина дуги</string>
     <string name="geo_area">Площадь</string>
     <string name="geo_box">Параллелепипед</string>
@@ -161,6 +167,10 @@
     <string name="geo_circumference">Длина окружности</string>
     <string name="geo_cone">Конус</string>
     <string name="geo_cylinder">Цилиндр</string>
+    <string name="geo_err_angle">Угол должен быть в диапазоне от 0° до 360°</string>
+    <string name="geo_err_polygon">Число сторон должно быть целым от 3 до 100</string>
+    <string name="geo_err_positive">Все размеры должны быть положительными числами</string>
+    <string name="geo_err_triangle">Невозможный треугольник: сумма любых двух сторон должна быть больше третьей</string>
     <string name="geo_hypotenuse">Гипотенуза</string>
     <string name="geo_perimeter">Периметр</string>
     <string name="geo_polygon">Многоугольник</string>
@@ -174,6 +184,9 @@
     <string name="geo_triangle">Треугольник</string>
     <string name="geo_volume">Объём</string>
 
+    <string name="graph_3d_range">Диапазон</string>
+    <string name="graph_3d_wireframe">Сетка</string>
+    <string name="graph_add_fn">Добавить график</string>
     <string name="graph_functions">Функции</string>
     <string name="graph_hint">Доступно: x, sin, cos, tan, ln, log, sqrt, abs, ^, pi, e. Щипок — масштаб, свайп — сдвиг.</string>
     <string name="graph_integral">Интеграл</string>
@@ -232,9 +245,13 @@
 
     <string name="proj_air_drag">Сопротивление воздуха (RK4)</string>
     <string name="proj_angle">Угол</string>
+    <string name="proj_bounce">Отскок</string>
+    <string name="proj_bounces">Отскоков</string>
+    <string name="proj_gravity">Гравитация</string>
     <string name="proj_height">Начальная высота</string>
     <string name="proj_impact">Удар</string>
     <string name="proj_launch">Запуск</string>
+    <string name="proj_mass">Масса</string>
     <string name="proj_max_h">Макс. высота</string>
     <string name="proj_opt_angle">Опт. угол</string>
     <string name="proj_pause">Пауза</string>
@@ -242,6 +259,40 @@
     <string name="proj_reset">Сброс</string>
     <string name="proj_speed">Начальная скорость</string>
     <string name="proj_time">Время полёта</string>
+    <string name="proj_wind">Ветер</string>
+
+    <string name="res_apply">Применить</string>
+    <string name="res_band_1">Полоса 1 (цифра)</string>
+    <string name="res_band_2">Полоса 2 (цифра)</string>
+    <string name="res_band_3">Полоса 3 (цифра)</string>
+    <string name="res_band_mul">Множитель</string>
+    <string name="res_band_tc">ТКС (ppm/°C)</string>
+    <string name="res_band_tol">Допуск</string>
+    <string name="res_bands_n">%1$d полос</string>
+    <string name="res_max">Макс.</string>
+    <string name="res_min">Мин.</string>
+    <string name="res_ohms_input">Сопротивление</string>
+    <string name="res_reverse">Номинал → Полосы</string>
+    <string name="res_value">Сопротивление</string>
+
+    <string name="sb_bodies">Тела</string>
+    <string name="sb_environment">Среда</string>
+    <string name="sb_exported">Проект экспортирован</string>
+    <string name="sb_fluids">Жидкость</string>
+    <string name="sb_gears">Шестерни</string>
+    <string name="sb_imported">Проект импортирован</string>
+    <string name="sb_no_projects">Сохранённых проектов пока нет</string>
+    <string name="sb_projects">Проекты</string>
+    <string name="sb_save_project">Сохранить проект</string>
+    <string name="sb_saved">Проект сохранён</string>
+    <string name="sb_templates">Шаблоны</string>
+    <string name="sb_tool_ball">Шар</string>
+    <string name="sb_tool_emitter">Эмиттер</string>
+    <string name="sb_tool_erase">Ластик</string>
+    <string name="sb_tool_fluid">Жидкость</string>
+    <string name="sb_tool_gear">Шестерня</string>
+    <string name="sb_tool_wall">Стена</string>
+    <string name="sb_tools">Инструменты</string>
 
     <string name="settings_about">О приложении</string>
     <string name="settings_angle_mode">Единицы углов</string>
@@ -289,6 +340,8 @@
     <string name="tool_matrices">Матрицы</string>
     <string name="tool_programmer">Программист</string>
     <string name="tool_projectile">Снаряд</string>
+    <string name="tool_resistor">Резисторы</string>
+    <string name="tool_sandbox">Песочница</string>
     <string name="tool_statistics">Статистика</string>
 
     <string name="unit_acre">Акр</string>
